@@ -190,6 +190,62 @@ async def check_bounty_completion(guild, bounty, player_name, player_id):
     return True
 
 
+async def finalize_bounty_completion(guild, bounty, player_name, player_id):
+    """Shared completion ceremony: record the completion, award the season GP race
+    points, ping the bounty channel, credit an either-order bonus, save state and
+    refresh the boards. Returns (placement, race_points) when this was a NEW completion,
+    else None.
+
+    The submission hot path (`update_bounty`) still has its own inline copy of this; this
+    helper exists so the MANUAL `/bounty_credit` path fires the exact same ceremony when a
+    credit pushes a player to full (previously it bumped the counter but never completed
+    the bounty). Safe to call unconditionally — it no-ops unless the player has genuinely
+    just finished."""
+    if not await check_bounty_completion(guild, bounty, player_name, player_id):
+        return None
+    bounty_channel = guild.get_channel(bounty['channel_id']) if bounty.get('channel_id') else None
+    if not bounty_channel and bounty.get('channel_id'):
+        try:
+            bounty_channel = await guild.fetch_channel(bounty['channel_id'])
+        except Exception:
+            bounty_channel = None
+    bounty_role = guild.get_role(bounty['role_id']) if bounty.get('role_id') else None
+
+    completions = bounty['completions']
+    date_str = _community_now().strftime('%b %d')
+    completions.append({"id": str(player_id), "name": player_name, "date": date_str})
+    # Season GP race: first to finish gets the full bonus, 2nd=4, 3rd=3, rest=2, by the
+    # player's just-appended position. Mirrors the submission path (idempotent per season).
+    placement = len(completions)
+    race_points = {1: config.BOUNTY_COMPLETION_BONUS, 2: 4, 3: 3}.get(placement, 2)
+    try:
+        _bseason = await _db.get_current_season()
+        if _bseason:
+            await _db.award_season_bonus(_bseason['id'], player_name, race_points,
+                                         "Bounty completion", discord_id=str(player_id))
+    except Exception as _sbe:
+        print(f"[SEASON] bounty bonus error: {_sbe}")
+    if bounty_channel and bounty_role:
+        _ord = {1: '1st', 2: '2nd', 3: '3rd'}.get(placement, f'{placement}th')
+        try:
+            await bounty_channel.send(
+                f"{bounty_role.mention} 🏆 **{player_name}** has completed the "
+                f"**{bounty['title']}**! ({_ord} to finish"
+                + (f" — +{race_points} GP)" if getattr(config, 'SEASON_GP_CHAMPION', True) else ")")
+            )
+        except Exception as e:
+            print(f"Bounty completion ping error: {e}")
+    # Either-order bonus: credit a special run they already did, now the bounty is done.
+    if await _special_satisfied(bounty, player_id):
+        await _commit_bonus(guild, bounty, player_name, player_id)
+    await save_bounty_state(bounty['id'], bounty['weapons'], bounty['special_done'], completions)
+    try:
+        await refresh_bounty_boards(guild, bounty)
+    except Exception as e:
+        print(f"[BOUNTY] completion board refresh error: {e}")
+    return placement, race_points
+
+
 async def build_progress_board(bounty, top_n=10):
     """Build a top-N hunters board from BountyPlayers, excluding completed players."""
     completed_ids = {str(c['id']) for c in bounty['completions']}
@@ -1644,7 +1700,20 @@ class BountyCog(commands.Cog):
         player_id = str(member.id)
 
         if amount == 0:
-            await interaction.followup.send("Amount is 0 — nothing to do.", ephemeral=True)
+            # amount:0 is a FINALIZE nudge — don't touch the counter, just re-check
+            # completion. Lets a mod finish a player who's already at full but was never
+            # marked complete (e.g. credited before this ceremony existed), with no overshoot.
+            _c0 = await finalize_bounty_completion(guild, bounty, player_name, player_id)
+            if _c0:
+                _p0, _g0 = _c0
+                await interaction.followup.send(
+                    f"🏆 **{player_name}** was already at full — now marked complete"
+                    + (f" (+{_g0} GP)." if getattr(config, 'SEASON_GP_CHAMPION', True) else "."),
+                    ephemeral=True)
+            else:
+                await interaction.followup.send(
+                    "Amount is 0 and there's nothing to finalize (not at full, or already complete).",
+                    ephemeral=True)
             return
         # Adjust global weapon counter (clamped at 0)
         w = weapons[matched_key]
@@ -1707,10 +1776,26 @@ class BountyCog(commands.Cog):
         await save_player_bounty_progress(bounty['title'], str(member.id), player_name, forum_post_id, player_progress)
         await save_bounty_state(bounty['id'], weapons, bounty['special_done'], bounty['completions'])
 
+        # A positive credit can push the player to full — fire the SAME completion ceremony
+        # a real submission would (record completion, GP race, ping, either-order bonus,
+        # board refresh). Without this the counter hit 3/3 but the bounty never "finished".
+        _completed = None
+        if amount > 0:
+            try:
+                _completed = await finalize_bounty_completion(guild, bounty, player_name, player_id)
+            except Exception as _ce:
+                print(f"[BOUNTY_CREDIT] completion ceremony error: {_ce}")
+
         _verb = "Credited" if amount > 0 else "Removed"
         _n = abs(amount)
+        _done_note = ""
+        if _completed:
+            _place, _gp = _completed
+            _ord2 = {1: '1st', 2: '2nd', 3: '3rd'}.get(_place, f'{_place}th')
+            _done_note = (f"\n🏆 That **completes the {bounty['title']}** for them ({_ord2} to finish)"
+                          + (f" — +{_gp} GP awarded." if getattr(config, 'SEASON_GP_CHAMPION', True) else "."))
         await interaction.followup.send(
-            f"\u2705 {_verb} **{player_name}** {_n} hit{'s' if _n != 1 else ''} on **{matched_key}** — now {new_total}/{w['total']}.",
+            f"\u2705 {_verb} **{player_name}** {_n} hit{'s' if _n != 1 else ''} on **{matched_key}** — now {new_total}/{w['total']}.{_done_note}",
             ephemeral=True
         )
 
