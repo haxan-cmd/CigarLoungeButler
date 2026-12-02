@@ -182,6 +182,29 @@ PRESTIGE_THRESHOLDS    = config.PRESTIGE_THRESHOLDS
 GUILD_ID               = config.GUILD_ID
 
 
+def _chivgami_blurb_line(td, k, d, prior_count, last_name, last_ts):
+    """Build the one-line CHIVGAMI blurb for a run's TD/K/D, or None for an unremarkable
+    middle. `prior_count` = how many OTHER listed runs already share the exact line.
+      - 0 prior             -> brand-new line (a chivgami)
+      - 1..TWIN_MAX         -> a rare 'statline twin'
+      - total >= CLASSIC_MIN -> a well-worn 'classic' line (impressive in its own right)
+      - anything between     -> None (stays quiet so middling lines don't spam)
+    Shared by the submission and edit paths so the two can't drift. Butler voice: no em dashes."""
+    _sl = f"{td}/{k}/{d}"
+    _twin_max = max(0, int(getattr(config, 'CHIVGAMI_TWIN_MAX', 2)))
+    _classic_min = max(_twin_max + 2, int(getattr(config, 'CHIVGAMI_CLASSIC_MIN', 10)))
+    _total = prior_count + 1  # include THIS run in the tally phrasing
+    if prior_count == 0:
+        return f"📜 CHIVGAMI. {_sl} has never been posted here before."
+    if last_name and prior_count <= _twin_max:
+        _when = last_ts.strftime('%b %d, %Y') if last_ts else 'before'
+        _tw = 'time' if prior_count == 1 else 'times'
+        return f"📜 No chivgami: {_sl} has happened {prior_count} {_tw} before, last by {last_name} on {_when}."
+    if _total >= _classic_min:
+        return f"📜 A classic line. {_sl} has now been posted {_total} times. A hall of fame statline."
+    return None
+
+
 # ── Player helpers ─────────────────────────────────────────────────────────────
 def get_classes_for_category(category):
     weapon_list = WEAPONS_2H if category == "2h" else WEAPONS_1H
@@ -2452,6 +2475,17 @@ async def _apply_edit(interaction, ev):
             except Exception as _ele:
                 print(f"[LETHALITY] edit percentile lookup failed: {_ele}")
             _stat_lines.append(_el_line)
+        # CHIVGAMI on edit: the row now holds the EDITED stats, so exclude it by link and
+        # recompute the callout for the new TD/K/D (same tasteful line as the submit path).
+        if 'Resubmit' not in (ev.feats or []) and 'Unlisted' not in (ev.feats or []):
+            try:
+                _ecn, _ecname, _ects = await _db.statline_occurrences(
+                    ev.takedowns, ev.kills, ev.deaths, exclude_link=ev.message_link)
+                _ecline = _chivgami_blurb_line(ev.takedowns, ev.kills, ev.deaths, _ecn, _ecname, _ects)
+                if _ecline:
+                    _stat_lines.append(_ecline)
+            except Exception as _ece:
+                print(f"[CHIVGAMI] edit statline check failed: {_ece}")
         try:
             _cur_msg = await ev._message.channel.fetch_message(ev._message.id)
             _cur_desc = _blurb_desc(_cur_msg)
@@ -3328,6 +3362,18 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                     f"scorecard for a missed TUFF (kills vs best teammate TD).\n{_mlr}")
         except Exception as _e_nr:
             print(f"[TEAMSTATS] roster-skip flag error: {_e_nr}")
+
+    # --- CHIVGAMI: is this exact TD/K/D statline brand-new to the server? (QBgami-style) ---
+    # One tasteful line, and only on a genuinely new line (or a RARE statline "twin"); never
+    # on ordinary repeats, so it can't spam. Resubmits/unlisted don't mint a chivgami.
+    if 'Resubmit' not in feats and 'Unlisted' not in feats:
+        try:
+            _cg_n, _cg_name, _cg_ts = await _db.statline_occurrences(takedowns, kills, deaths)
+            _cg_line = _chivgami_blurb_line(takedowns, kills, deaths, _cg_n, _cg_name, _cg_ts)
+            if _cg_line:
+                blurb_parts.append(_cg_line)
+        except Exception as _cge:
+            print(f"[CHIVGAMI] statline check failed: {_cge}")
 
     if blurb_parts:
         # One stat per line (Kill Share / Warlord / Lethality / lobby marker) —

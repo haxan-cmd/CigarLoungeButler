@@ -59,6 +59,14 @@ LEDGER_BANNER_URL = ""
 # Banner atop the archive-entrance (The Ledger) header embed.
 LEDGER_ENTRANCE_BANNER_URL = ""
 BOUNTY_COMPLETION_BONUS     = 5   # season race bonus: FIRST bounty completion, then 4/3/2 by finish order
+# CHIVGAMI (QBgami-style unique statlines): a run whose exact TD/K/D has never been posted
+# before gets a one-line blurb callout. A line that's happened only a FEW times
+# (1..CHIVGAMI_TWIN_MAX) gets a quiet "statline twin" note; a WELL-WORN line (total posts
+# >= CHIVGAMI_CLASSIC_MIN) gets a "classic line" note (impressive in its own right); the
+# middle stays silent so it never spams. TWIN_MAX=0 shows only brand-new + classic lines;
+# set CLASSIC_MIN very high to disable the classic note.
+CHIVGAMI_TWIN_MAX           = 2
+CHIVGAMI_CLASSIC_MIN        = 10
 # Master switch for the aggregate Grand-Prix season champion. True = show the overall
 # points champion + standings (/standings, /season, report, Hall of Fame). False =
 # per-category winners only, no overall champion. Everything downstream reads this.

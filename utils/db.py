@@ -79,6 +79,9 @@ _INDEXES = [
     # Same-lobby lookup filters on map + submission time (then fuzzy-matches the
     # lobby kill total in Python), so index those two columns.
     ("idx_submissions_map_time",   "submissions",      "(map, submitted_at)"),
+    # CHIVGAMI lookup: "has this exact TD/K/D statline happened before" filters on the
+    # three stat columns, so index the triple.
+    ("idx_submissions_statline",   "submissions",      "(takedowns, kills, deaths)"),
     ("idx_sub_rosters_sid",        "submission_rosters", "(submission_id)"),
     ("idx_lab_opens_time",         "lab_opens",          "(opened_at)"),
     ("idx_bot_events_cat_time",    "bot_events",         "(category, ts)"),
@@ -630,6 +633,74 @@ async def get_submission_record_maxes() -> tuple[int, int]:
             "SELECT COALESCE(MAX(kills), 0) AS mk, COALESCE(MAX(takedowns), 0) AS mt FROM submissions"
         )
     return int(row['mk']), int(row['mt'])
+
+
+async def statline_occurrences(takedowns, kills, deaths, exclude_link=None):
+    """CHIVGAMI support: how often this exact TD/K/D statline already exists in LISTED
+    submissions, and who posted it most recently.
+
+    Returns (count, most_recent_name, most_recent_ts) where count is the number of OTHER
+    rows with that exact triple. count == 0 means the line is brand-new (a chivgami).
+    Resubmit/Unlisted rows are excluded (not distinct games). On the SUBMISSION path call
+    this before inserting the run (so the run isn't counted); on the EDIT path the row
+    already exists, so pass exclude_link=<its message_link> to leave it out."""
+    try:
+        td, k, d = int(takedowns), int(kills), int(deaths)
+    except (ValueError, TypeError):
+        return 0, None, None
+    # $4 is the link to exclude (edit path). When None it's '' and never matches a real
+    # link, so the same query serves both paths without branching.
+    _ex = exclude_link or ''
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT COUNT(*) AS n, "
+            "       (SELECT player_name FROM submissions s2 "
+            "          WHERE s2.takedowns=$1 AND s2.kills=$2 AND s2.deaths=$3 "
+            "            AND COALESCE(s2.message_link,'') <> $4 "
+            "            AND COALESCE(s2.feats,'') NOT ILIKE '%resubmit%' "
+            "            AND COALESCE(s2.feats,'') NOT ILIKE '%unlisted%' "
+            "          ORDER BY s2.submitted_at DESC LIMIT 1) AS last_name, "
+            "       (SELECT submitted_at FROM submissions s3 "
+            "          WHERE s3.takedowns=$1 AND s3.kills=$2 AND s3.deaths=$3 "
+            "            AND COALESCE(s3.message_link,'') <> $4 "
+            "            AND COALESCE(s3.feats,'') NOT ILIKE '%resubmit%' "
+            "            AND COALESCE(s3.feats,'') NOT ILIKE '%unlisted%' "
+            "          ORDER BY s3.submitted_at DESC LIMIT 1) AS last_ts "
+            "FROM submissions s1 "
+            "WHERE s1.takedowns=$1 AND s1.kills=$2 AND s1.deaths=$3 "
+            "  AND COALESCE(s1.message_link,'') <> $4 "
+            "  AND COALESCE(s1.feats,'') NOT ILIKE '%resubmit%' "
+            "  AND COALESCE(s1.feats,'') NOT ILIKE '%unlisted%'",
+            td, k, d, _ex,
+        )
+    if not row:
+        return 0, None, None
+    return int(row['n']), row['last_name'], row['last_ts']
+
+
+async def chivgamis_since(cutoff):
+    """CHIVGAMI newspaper support: statlines whose FIRST-EVER occurrence landed on/after
+    `cutoff` (a naive-UTC datetime) — i.e. the chivgamis minted in that window. Returns a
+    list of dicts {name, td, k, d, ts}, oldest first. Resubmit/Unlisted excluded."""
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT player_name, takedowns, kills, deaths, submitted_at FROM ("
+            "  SELECT DISTINCT ON (takedowns, kills, deaths) "
+            "         player_name, takedowns, kills, deaths, submitted_at "
+            "  FROM submissions "
+            "  WHERE COALESCE(feats,'') NOT ILIKE '%resubmit%' "
+            "    AND COALESCE(feats,'') NOT ILIKE '%unlisted%' "
+            "    AND takedowns IS NOT NULL AND kills IS NOT NULL AND deaths IS NOT NULL "
+            "  ORDER BY takedowns, kills, deaths, submitted_at ASC"
+            ") first_occ "
+            "WHERE submitted_at >= $1 "
+            "ORDER BY submitted_at ASC",
+            cutoff,
+        )
+    return [{'name': r['player_name'], 'td': r['takedowns'], 'k': r['kills'],
+             'd': r['deaths'], 'ts': r['submitted_at']} for r in rows]
 
 
 async def add_submission(

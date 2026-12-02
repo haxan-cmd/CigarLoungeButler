@@ -2572,11 +2572,27 @@ class PersonalityCog(commands.Cog):
 
             _d = datetime.now(timezone.utc)
             date_label = (_d.strftime('%B ') + str(_d.day) + _d.strftime(', %Y')).upper()
+
+            # CHIVGAMI ticker: brand-new statlines minted in the last 24h, as a short caption
+            # under the paper. Capped and summarised so it stays a footnote, never a wall.
+            _cg_caption = None
+            try:
+                _cutoff = _d.replace(tzinfo=None) - timedelta(hours=24)
+                _cgs = await _db.chivgamis_since(_cutoff)
+                if _cgs:
+                    _show = _cgs[:6]
+                    _bits = [f"{(c['name'] or '?').strip()} {c['td']}/{c['k']}/{c['d']}" for c in _show]
+                    _more = len(_cgs) - len(_show)
+                    _cg_caption = ("📜 **New chivgami lines today:** " + ", ".join(_bits)
+                                   + (f" (+{_more} more)" if _more > 0 else ""))
+            except Exception as _cge:
+                print(f"[ROTD] chivgami ticker error: {_cge}")
+
             import io as _io2
             try:
                 from utils import charts as _charts
                 png = await _charts.render_async(_charts.render_gazette, date_label, stories)
-                await ch.send(file=discord.File(_io2.BytesIO(png), filename='cigar_gazette.png'))
+                await ch.send(content=_cg_caption, file=discord.File(_io2.BytesIO(png), filename='cigar_gazette.png'))
                 print(f"[ROTD] gazette posted: {len(stories)} stories, lead={(top[0][1] or '').strip()!r}")
             except Exception as _ge:
                 # Render failed — fall back to a plain text lead so the day still gets a shout.
