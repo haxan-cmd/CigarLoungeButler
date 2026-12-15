@@ -70,13 +70,27 @@ async def calculate_weapon_marks_for_player(discord_id, cached_data=None):
     """
     discord_id_str = str(discord_id)
     weapon_marks = {}
+    # Attribute a run by discord_id OR by one of the player's registered names (the same
+    # name map the boards use). A run logged under a player's IGN but with a blank or
+    # mismatched id (e.g. someone else clicked Submit on their scorecard) still lands on
+    # their card, instead of showing on the boards yet vanishing from the card.
+    try:
+        _nmap = (cached_data or {}).get('name_to_id') or await _db.get_name_to_id_map()
+    except Exception:
+        _nmap = {}
+    _my_names = {nm for nm, d in _nmap.items() if str(d) == discord_id_str}
+
+    def _owns(row):
+        _rid = row[2].strip() if len(row) > 2 and row[2] else ''
+        _rn = row[1].strip().lower() if len(row) > 1 and row[1] else ''
+        return _rid == discord_id_str or (_rn and _rn in _my_names)
 
     # --- Source 1: Submissions ---
     subs = (cached_data or {}).get('submissions') or await _db.get_all_submissions()
     for row in subs:
         if len(row) < 13:
             continue
-        if row[2].strip() != discord_id_str:
+        if not _owns(row):
             continue
         weapon = config.canonical_weapon(row[3].strip()) if len(row) > 3 else ''
         submitted_class = row[4].strip() if len(row) > 4 else ''
@@ -123,7 +137,7 @@ async def calculate_weapon_marks_for_player(discord_id, cached_data=None):
         for row in ld_rows:
             if len(row) < 6:
                 continue
-            if row[2].strip() != discord_id_str:
+            if not _owns(row):
                 continue
             # Non-weapon feat boards (Pacifist, Score, TUFF, Triple, Flawless, Hybrid,
             # Healing) also store the weapon used, but a placement there is NOT weapon
@@ -765,6 +779,19 @@ async def get_feats_for_player(discord_id, cached_data=None):
     """Get all feat submissions (200TD, 100K, Triple, Predator, Flawless) with links."""
     subs = (cached_data or {}).get('submissions') or await _db.get_all_submissions()
     discord_id_str = str(discord_id)
+    # Attribute a run by discord_id OR one of the player's registered names (like the
+    # boards) so a run under their IGN with a blank/mismatched id still shows its feats.
+    try:
+        _nmap = (cached_data or {}).get('name_to_id') or await _db.get_name_to_id_map()
+    except Exception:
+        _nmap = {}
+    _my_names = {nm for nm, d in _nmap.items() if str(d) == discord_id_str}
+
+    def _owns(row):
+        _rid = row[2].strip() if len(row) > 2 and row[2] else ''
+        _rn = row[1].strip().lower() if len(row) > 1 and row[1] else ''
+        return _rid == discord_id_str or (_rn and _rn in _my_names)
+
     feats = []  # list of (feat_combo_emojis, link)
     seen_links = set()  # deduplicate across all sources by link
     named_feats = set()
@@ -785,7 +812,7 @@ async def get_feats_for_player(discord_id, cached_data=None):
     # Collect feat submissions from Submissions sheet
     _vip_tuff_count = 0  # VIP TUFFs are kept OFF the ranked board but still RECORDED on the card
     for row in subs:
-        if len(row) < 13 or row[2].strip() != discord_id_str:
+        if len(row) < 13 or not _owns(row):
             continue
         feats_str = row[11].strip() if len(row) > 11 else ''
         row_feats = [f.strip() for f in feats_str.split(',')] if feats_str and feats_str != 'None' else []
@@ -839,7 +866,7 @@ async def get_feats_for_player(discord_id, cached_data=None):
     try:
         ld_rows = (cached_data or {}).get('leaderboard_data') or await _db.get_all_leaderboard_data()
         for row in ld_rows:
-            if len(row) < 5 or row[2].strip() != discord_id_str:
+            if len(row) < 5 or not _owns(row):
                 continue
             lb_name = row[0].strip()
             if lb_name == 'TUFF':
@@ -1130,7 +1157,7 @@ async def get_personal_bests(discord_id, cached_data=None):
             continue
         _rid0 = row[2].strip()
         _rn0 = row[1].strip().lower() if row[1] else ''
-        if not (_rid0 == discord_id_str or (_rid0 == '' and _rn0 in _my_names)):
+        if not (_rid0 == discord_id_str or (_rn0 and _rn0 in _my_names)):
             continue
         if 'Resubmit' not in ((row[11] or '') if len(row) > 11 else ''):
             total_subs += 1
@@ -1177,7 +1204,7 @@ async def get_personal_bests(discord_id, cached_data=None):
                 continue
             _rid = (_r[2] or '').strip()
             _rn = (_r[1] or '').strip().lower()
-            if not (_rid == discord_id_str or (_rid == '' and _rn in _my_names)):
+            if not (_rid == discord_id_str or (_rn and _rn in _my_names)):
                 continue
             try:
                 _sc = int(_r[3])
@@ -1249,7 +1276,7 @@ async def get_best_placements_for_player(discord_id, top_n=5, cached_data=None, 
         _rid = row[2].strip()
         _rname = row[1].strip().lower() if len(row) > 1 and row[1] else ''
         board_scores.setdefault(lb_name, []).append((score, _rid))
-        _mine = (_rid == discord_id_str) or (_rid == '' and _rname in _my_names)
+        _mine = (_rid == discord_id_str) or (_rname and _rname in _my_names)
         if _mine:
             if lb_name not in player_scores or score > player_scores[lb_name]:
                 player_scores[lb_name] = score
