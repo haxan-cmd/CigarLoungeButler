@@ -454,6 +454,53 @@ async def _whats_next(player=None, **_):
             'mastery': g.get('mastery'), 'hundred_handed': g.get('hundred_handed')}
 
 
+async def _map_participation(map_name=None, **_):
+    """Participation on a MAP: how many UNIQUE players have submitted at least one run
+    there, the per-weapon breakdown, and the total run count. IGN variants collapse to one
+    player via canonical identity (same as the leaderboards); Resubmit/Unlisted excluded.
+    Answers 'how many unique players have submitted a <map> run' / 'how many people have
+    played <map>'."""
+    raw = (map_name or '').strip()
+    if not raw:
+        return {'error': 'map_name required (e.g. Baudwyn, Falmire, Lionspire)'}
+    _aliases = getattr(config, 'MAP_ALIASES', {}) or {}
+    canon = _aliases.get(raw.lower(), raw)
+    canon_l = canon.strip().lower()
+    subs = await _db.get_all_submissions()
+    players = await _db.get_all_players()
+    n2i = await _db.get_name_to_id_map()
+    ident = _identity(players, n2i)
+    seen = set()
+    by_weapon = {}       # weapon -> set of canonical identity keys
+    runs = 0
+    for s in subs:
+        if len(s) < 12:
+            continue
+        _mp = (s[5] or '').strip()
+        if _aliases.get(_mp.lower(), _mp).strip().lower() != canon_l:
+            continue
+        _feats = (s[11] or '') if len(s) > 11 else ''
+        if 'Resubmit' in _feats or 'Unlisted' in _feats:
+            continue
+        key, _disp = ident.resolve((s[1] or '').strip(), (s[2] or '').strip())
+        seen.add(key)
+        runs += 1
+        _w = (s[3] or '').strip()
+        if _w:
+            by_weapon.setdefault(_w, set()).add(key)
+    if not seen:
+        return {'map': canon, 'unique_players': 0, 'total_runs': 0,
+                'note': f"No runs found on '{canon}'. Check the map name "
+                        "(e.g. Baudwyn, Falmire, Lionspire, Galencourt, Coxwell)."}
+    weapons = sorted(((w, len(ks)) for w, ks in by_weapon.items()), key=lambda x: -x[1])
+    return {
+        'map': canon,
+        'unique_players': len(seen),
+        'total_runs': runs,
+        'players_by_weapon': [{'weapon': w, 'players': n} for w, n in weapons[:_RESULT_CAP]],
+    }
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Registry + dispatch
 # ─────────────────────────────────────────────────────────────────────────────
@@ -468,6 +515,7 @@ _TOOLS = {
     'get_rivalries': _get_rivalries,
     'head_to_head': _head_to_head,
     'whats_next': _whats_next,
+    'map_participation': _map_participation,
 }
 
 
@@ -585,4 +633,15 @@ TOOL_SCHEMAS = [
         'description': "A player's nearest goals: next weapon rank, next mastery/virtuoso, Hundred-Handed progress.",
         'parameters': {'type': 'object', 'properties': {
             'player': {'type': 'string'}}, 'required': ['player']}}},
+    {'type': 'function', 'function': {
+        'name': 'map_participation',
+        'description': ("How many UNIQUE players have submitted at least one run on a given MAP "
+                        "(participation / 'how many people have played X'), with a per-weapon "
+                        "breakdown and the total run count. Counts distinct players (IGN variants "
+                        "collapse to one). Use for 'how many unique players have submitted a Baudwyn "
+                        "run', 'how many people have played Falmire', 'how many players have a "
+                        "Lionspire run'. Pass the map name."),
+        'parameters': {'type': 'object', 'properties': {
+            'map_name': {'type': 'string', 'description': 'map name, e.g. Baudwyn, Falmire, Lionspire'}},
+            'required': ['map_name']}}},
 ]

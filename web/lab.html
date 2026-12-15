@@ -945,7 +945,7 @@ function renderRanking(){
   const isLobby=state.ranking.stat==='lobby_difficulty';
   if(!isCareer && !isLobby){
     if(state.ranking.agg!=='games')  // Min runs is meaningless when each row IS one game
-      ctrl.appendChild(pickSelect('Min runs',[['3','3+'],['5','5+'],['10','10+'],['20','20+']],String(state.ranking.min),function(v){state.ranking.min=+v;renderRanking();}));
+      ctrl.appendChild(pickSelect('Min runs',[['1','1+'],['2','2+'],['3','3+'],['5','5+'],['10','10+'],['20','20+']],String(state.ranking.min),function(v){state.ranking.min=+v;renderRanking();}));
     ctrl.appendChild(pickSelect('Aggregate',[['avg','Average / run'],['total','Total (sum)'],['games','Single games']],state.ranking.agg,function(v){state.ranking.agg=v;renderRanking();}));
   }
   ctrl.appendChild(pickSelect('Order',[['desc','Highest first'],['asc','Lowest first']],state.ranking.order,function(v){state.ranking.order=v;renderRanking();}));
@@ -998,7 +998,7 @@ function renderRanking(){
     sub='players.total_marks (includes legacy) \u00b7 '+players.length+' players'+(activeBits().length?' \u00b7 narrowed to players in the current filter':'');
   } else {
     head='Player ranking \u00b7 '+LABELS[stat];
-    sub=LABELS[stat]+' \u00b7 '+(_mode==='total'?'total (sum)':'per-player average')+' \u00b7 '+players.length+' players (min '+state.ranking.min+' runs)';
+    sub=LABELS[stat]+' \u00b7 '+(_mode==='total'?'total (sum)':'per-player average')+' \u00b7 '+players.length+' players (min '+state.ranking.min+' run'+(state.ranking.min===1?'':'s')+')';
     if(isTilt) sub+=' \u00b7 higher = easier lobbies (your team outkilled), lower/negative = harder (outmatched)';
   }
   card.innerHTML='<h3>'+esc(head)+'</h3><div style="color:#8b8f9a;font-size:12px;margin:-4px 0 10px">'+esc(sub)+'</div>';
