@@ -703,6 +703,28 @@ async def chivgamis_since(cutoff):
              'd': r['deaths'], 'ts': r['submitted_at']} for r in rows]
 
 
+async def statline_history(takedowns, kills, deaths):
+    """Every LISTED occurrence of one exact TD/K/D statline, oldest first:
+    [{name, ts, link}]. The first entry is the chivgami minter. Resubmit/Unlisted excluded.
+    Powers /chivgami <statline> ('how many times, and by whom')."""
+    try:
+        td, k, d = int(takedowns), int(kills), int(deaths)
+    except (ValueError, TypeError):
+        return []
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT player_name, submitted_at, message_link FROM submissions "
+            "WHERE takedowns=$1 AND kills=$2 AND deaths=$3 "
+            "  AND COALESCE(feats,'') NOT ILIKE '%resubmit%' "
+            "  AND COALESCE(feats,'') NOT ILIKE '%unlisted%' "
+            "ORDER BY submitted_at ASC",
+            td, k, d,
+        )
+    return [{'name': r['player_name'], 'ts': r['submitted_at'], 'link': r['message_link']}
+            for r in rows]
+
+
 async def add_submission(
     timestamp, discord_name, discord_id, weapon, cls, map_name, faction,
     takedowns, kills, deaths, vip, feats, message_link,

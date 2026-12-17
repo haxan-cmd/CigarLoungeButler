@@ -2666,8 +2666,11 @@ class PersonalityCog(commands.Cog):
         emb.set_footer(text="Counted from every scorecard name the Butler has learned.")
         await interaction.followup.send(embed=emb)
 
-    @app_commands.command(name="chivgami", description="The CHIVGAMI record book: unique statlines minted, top minters, and the latest.")
-    async def chivgami(self, interaction: discord.Interaction):
+    @app_commands.command(name="chivgami", description="The CHIVGAMI ledger. No args = all stats; a player = their lines; a statline = who's hit it.")
+    @app_commands.describe(
+        player="Optional: show this player's minted chivgami lines.",
+        statline="Optional: a TD/K/D line (e.g. 204/100/25) — how many times it's been recorded, and by whom.")
+    async def chivgami(self, interaction: discord.Interaction, player: str = None, statline: str = None):
         # Kept to the skynet channel so the ledger has a home (slash commands otherwise
         # work anywhere). SKYNET_CHANNEL_ID=0 disables the gate.
         _sky = getattr(config, 'SKYNET_CHANNEL_ID', 0)
@@ -2676,11 +2679,85 @@ class PersonalityCog(commands.Cog):
                 f"The chivgami ledger is kept in <#{_sky}>. Ask me there.", ephemeral=True)
             return
         await interaction.response.defer()
+
+        # ── Mode: a specific statline → every time it's been recorded, and by whom ──
+        if statline:
+            _nums = re.findall(r'\d+', statline)
+            if len(_nums) < 3:
+                await interaction.followup.send("Give the line as TD/K/D, e.g. `204/100/25`.", ephemeral=True)
+                return
+            _td, _k, _d = int(_nums[0]), int(_nums[1]), int(_nums[2])
+            _sl = f"{_td}/{_k}/{_d}"
+            try:
+                hist = await _db.statline_history(_td, _k, _d)
+            except Exception as e:
+                await interaction.followup.send(f"Couldn't read that line: {e}", ephemeral=True)
+                return
+            if not hist:
+                await interaction.followup.send(
+                    f"`{_sl}` has never been posted here. A chivgami waiting to happen.", ephemeral=True)
+                return
+            _n = len(hist)
+            _rows = []
+            for i, h in enumerate(hist, 1):
+                _when = h['ts'].strftime('%b %d, %Y') if h.get('ts') else ''
+                _tag = " 👑 *(chivgami)*" if i == 1 else ""
+                _rows.append(f"`#{i}` **{(h.get('name') or '?').strip()}**" + (f" · {_when}" if _when else "") + _tag)
+            emb = discord.Embed(
+                colour=0xC9A24B, title=f"📜 Statline {_sl}",
+                description=f"Recorded **{_n}** time{'s' if _n != 1 else ''}." + (" A genuine one-of-one." if _n == 1 else ""))
+            emb.add_field(name="By whom (first = the chivgami)",
+                          value="\n".join(_rows[:25]) + (f"\n…and {_n - 25} more" if _n > 25 else ""), inline=False)
+            await interaction.followup.send(embed=emb)
+            return
+
+        # all first-occurrences (oldest-first), shared by the player and record-book modes
         try:
-            cgs = await _db.chivgamis_since(datetime(1970, 1, 1))   # all first-occurrences, oldest-first
+            cgs = await _db.chivgamis_since(datetime(1970, 1, 1))
         except Exception as e:
             await interaction.followup.send(f"Couldn't open the chivgami ledger: {e}", ephemeral=True)
             return
+
+        # ── Mode: a player → their collection of minted chivgami lines ──
+        if player:
+            _q = player.strip().lower()
+            try:
+                _n2i = await _db.get_name_to_id_map()
+                _players = await _db.get_all_players()
+            except Exception:
+                _n2i, _players = {}, []
+            _tid, _disp = None, player.strip()
+            for p in _players:
+                if (p[0] or '').strip() == player.strip() or (p[1] or '').strip().lower() == _q:
+                    _tid = (p[0] or '').strip(); _disp = (p[1] or '').strip(); break
+            if _tid is None and _n2i.get(_q):
+                _tid = str(_n2i.get(_q))
+                for p in _players:
+                    if (p[0] or '').strip() == _tid:
+                        _disp = (p[1] or '').strip(); break
+            _my_names = {nm for nm, dd in _n2i.items() if _tid and str(dd) == _tid}
+            _my_names.add(_q)
+            mine = [c for c in cgs if (c.get('name') or '').strip().lower() in _my_names]
+            if not mine:
+                await interaction.followup.send(
+                    f"**{_disp}** hasn't minted any chivgamis yet (no first-ever statlines to their name).",
+                    ephemeral=True)
+                return
+            _n = len(mine)
+            _lines = []
+            for c in list(reversed(mine))[:25]:
+                _when = c['ts'].strftime('%b %d, %Y') if c.get('ts') else ''
+                _lines.append(f"`{c['td']}/{c['k']}/{c['d']}`" + (f" · {_when}" if _when else ""))
+            emb = discord.Embed(
+                colour=0xC9A24B, title=f"📜 {_disp}'s Chivgamis",
+                description=f"**{_disp}** has minted **{_n}** unique statline{'s' if _n != 1 else ''}.")
+            emb.add_field(name="Their lines" + (" (latest 25)" if _n > 25 else ""),
+                          value="\n".join(_lines) or "—", inline=False)
+            emb.set_footer(text="A chivgami = the first time a TD/K/D line is ever posted.")
+            await interaction.followup.send(embed=emb)
+            return
+
+        # ── Mode: no args → the full record book ──
         if not cgs:
             await interaction.followup.send(
                 "No chivgamis minted yet. A statline becomes a chivgami the first time its exact "
@@ -2701,7 +2778,8 @@ class PersonalityCog(commands.Cog):
             colour=0xC9A24B,
             title="📜 The CHIVGAMI Ledger",
             description=(f"**{total}** unique statline{'s' if total != 1 else ''} have been minted. "
-                        "A line becomes a chivgami the first time its exact TD/K/D is ever posted here."))
+                        "A line becomes a chivgami the first time its exact TD/K/D is ever posted here.\n"
+                        "*Tip: `/chivgami player:<name>` for one player's lines, `/chivgami statline:204/100/25` for a line's history.*"))
         emb.add_field(name="Most chivgamis minted", value="\n".join(top_lines) or "—", inline=False)
         emb.add_field(name="Latest lines", value="\n".join(rec_lines) or "—", inline=False)
         emb.set_footer(text="Every brand-new takedowns/kills/deaths line, forever.")
