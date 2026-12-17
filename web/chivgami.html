@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cigar Lounge — Chivgami Ledger</title>
+<meta name="description" content="Every unique takedowns/kills/deaths statline ever posted in the Cigar Lounge — the CHIVGAMI ledger.">
+<meta name="theme-color" content="#22242a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="The Cigar Lounge">
+<meta property="og:title" content="Cigar Lounge — Chivgami Ledger">
+<meta property="og:description" content="Every unique TD/K/D statline ever posted — who minted it and when.">
+<meta property="og:url" content="https://thecigarlounge.app/chivgami">
+<meta property="og:image" content="https://thecigarlounge.app/assets/lounge_banner.jpg">
+<link rel="icon" type="image/png" href="/assets/loungestaticcircle.png">
+<style>
+:root{--bg:#22242a;--panel:#2b2d34;--panel2:#31343c;--ink:#f2f3f5;--mut:#8b8f9a;--gold:#e0a84c;--grid:#34373f;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Poppins',system-ui,-apple-system,sans-serif;font-size:14px}
+a{color:var(--gold)}
+.clnav{display:flex;align-items:center;gap:4px;max-width:1080px;margin:0 auto;padding:14px 20px 0;flex-wrap:wrap;position:sticky;top:0;z-index:50;background:#22242aef;backdrop-filter:blur(6px)}
+.clnav .brand{font-weight:700;font-size:15px;color:var(--gold);margin-right:12px;letter-spacing:.3px}
+.clnav a{color:var(--mut);text-decoration:none;font-size:13px;padding:7px 14px;border-radius:9px;font-weight:600;transition:background .14s,color .14s}
+.clnav a:hover{color:var(--ink)}
+.clnav a.on{background:var(--gold);color:#241c08}
+.clnav a.joinbtn{margin-left:auto;background:var(--gold);color:#241c08;font-weight:700}
+.wrap{max-width:1080px;margin:0 auto;padding:22px 20px 70px}
+.head h1{font-size:24px;margin:0 0 2px;font-weight:700;letter-spacing:.3px}
+.head .sub{color:var(--mut);font-size:12.5px;max-width:720px}
+.rule{height:1px;background:linear-gradient(90deg,var(--gold),transparent);margin:10px 0 18px;opacity:.6}
+.stats{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.stat{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:14px 18px;min-width:150px}
+.stat .n{font-size:26px;font-weight:700;color:var(--gold)}
+.stat .l{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin-top:2px}
+.search{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
+.search input{flex:1;min-width:220px;background:var(--panel);border:1px solid var(--grid);border-radius:10px;padding:11px 14px;color:var(--ink);font-size:14px;font-family:inherit}
+.search input:focus{outline:2px solid var(--gold);outline-offset:1px}
+.search .hint{color:var(--mut);font-size:11.5px;align-self:center}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:680px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--grid);border-radius:14px;padding:16px 18px;box-shadow:0 4px 18px #0003}
+.card h3{margin:0 0 10px;font-size:11.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;font-weight:600}
+.card h3 .sl{text-transform:none;letter-spacing:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--grid);font-size:13.5px}
+.row:last-child{border-bottom:none}
+.row .r{color:var(--mut);width:28px;text-align:right;flex:none}
+.row .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .nm.gold{color:var(--gold);font-weight:700}
+.row .v{color:var(--mut);flex:none;font-size:12px}
+.sl{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--gold)}
+.empty{color:var(--mut);font-style:italic;padding:8px 0;font-size:13px}
+</style>
+</head>
+<body>
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof">Hall of Fame</a><a href="/lab">Stats Lab</a><a href="/chivgami" class="on">Chivgami</a><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<div class="wrap">
+  <div class="head"><h1>📜 The Chivgami Ledger</h1><div class="sub">Every brand-new takedowns / kills / deaths line ever posted. A statline becomes a <b>chivgami</b> the first time its exact TD/K/D is recorded here. Search a player for their collection, or a statline for its full history.</div></div>
+  <div class="rule"></div>
+  <div class="stats" id="stats"></div>
+  <div class="search">
+    <input id="q" placeholder="Search a player, or a statline like 204/100/25…" autocomplete="off" aria-label="Search">
+    <span class="hint">3 numbers = a statline · anything else = a player</span>
+  </div>
+  <div id="view"></div>
+</div>
+<script>
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let MINTED=[];  // [td,k,d,name,iso]
+function fmtDate(iso){ if(!iso)return''; const d=new Date(iso); if(isNaN(d))return''; return d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});}
+function medal(i){return ['🥇','🥈','🥉'][i-1]||('#'+i);}
+function renderDefault(){
+  const view=document.getElementById('view');
+  const cnt={}; for(const m of MINTED){const nm=(m[3]||'?');cnt[nm]=(cnt[nm]||0)+1;}
+  const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const recent=[...MINTED].reverse().slice(0,20);
+  const top_html=top.map((e,i)=>'<div class="row"><span class="r">'+medal(i+1)+'</span><span class="nm">'+esc(e[0])+'</span><span class="v">'+e[1]+'</span></div>').join('')||'<div class="empty">None yet.</div>';
+  const rec_html=recent.map(m=>'<div class="row"><span class="sl">'+m[0]+'/'+m[1]+'/'+m[2]+'</span><span class="nm" style="text-align:right">'+esc(m[3])+'</span><span class="v">'+fmtDate(m[4])+'</span></div>').join('')||'<div class="empty">None yet.</div>';
+  view.innerHTML='<div class="grid"><div class="card"><h3>Most chivgamis minted</h3>'+top_html+'</div><div class="card"><h3>Latest lines</h3>'+rec_html+'</div></div>';
+}
+function renderPlayer(q){
+  const ql=q.toLowerCase();
+  const mine=MINTED.filter(m=>(m[3]||'').toLowerCase().includes(ql));
+  const view=document.getElementById('view');
+  if(!mine.length){view.innerHTML='<div class="card"><div class="empty">No chivgamis found for a player matching “'+esc(q)+'”.</div></div>';return;}
+  const disp=mine[0][3];
+  const rows=[...mine].reverse().map(m=>'<div class="row"><span class="sl">'+m[0]+'/'+m[1]+'/'+m[2]+'</span><span class="v" style="margin-left:auto">'+fmtDate(m[4])+'</span></div>').join('');
+  view.innerHTML='<div class="card"><h3>'+esc(disp)+' · '+mine.length+' chivgami'+(mine.length===1?'':'s')+' minted</h3>'+rows+'</div>';
+}
+async function renderStatline(td,k,d){
+  const view=document.getElementById('view');
+  view.innerHTML='<div class="card"><div class="empty">Looking up '+td+'/'+k+'/'+d+'…</div></div>';
+  try{
+    const r=await fetch('/chivgami/line?line='+td+'/'+k+'/'+d,{cache:'no-store'});
+    const j=await r.json();
+    const occ=j.occurrences||[];
+    if(!occ.length){view.innerHTML='<div class="card"><div class="empty"><span class="sl">'+td+'/'+k+'/'+d+'</span> has never been posted here. A chivgami waiting to happen.</div></div>';return;}
+    const rows=occ.map((o,i)=>'<div class="row"><span class="r">'+(i+1)+'</span><span class="nm'+(i===0?' gold':'')+'">'+esc(o.name)+(i===0?' 👑':'')+'</span><span class="v">'+fmtDate(o.ts)+'</span></div>').join('');
+    view.innerHTML='<div class="card"><h3><span class="sl">'+td+'/'+k+'/'+d+'</span> · recorded '+occ.length+' time'+(occ.length===1?' (a one-of-one)':'s')+' · first = the chivgami</h3>'+rows+'</div>';
+  }catch(e){view.innerHTML='<div class="card"><div class="empty">Could not load that line.</div></div>';}
+}
+function onSearch(){
+  const q=document.getElementById('q').value.trim();
+  if(!q){renderDefault();return;}
+  const nums=q.match(/\d+/g);
+  if(nums&&nums.length>=3){renderStatline(+nums[0],+nums[1],+nums[2]);return;}
+  renderPlayer(q);
+}
+(async function(){
+  try{
+    const r=await fetch('/chivgami/data',{cache:'no-store'});
+    const j=await r.json();
+    MINTED=j.minted||[];
+  }catch(e){ document.getElementById('view').innerHTML='<div class="card"><div class="empty">Could not load the ledger.</div></div>'; return;}
+  const players=new Set(MINTED.map(m=>(m[3]||'?'))).size;
+  document.getElementById('stats').innerHTML=
+    '<div class="stat"><div class="n">'+MINTED.length.toLocaleString()+'</div><div class="l">Unique lines minted</div></div>'+
+    '<div class="stat"><div class="n">'+players.toLocaleString()+'</div><div class="l">Players who’ve minted</div></div>';
+  renderDefault();
+  let t; document.getElementById('q').addEventListener('input',function(){clearTimeout(t);t=setTimeout(onSearch,180);});
+})();
+</script>
+</body>
+</html>

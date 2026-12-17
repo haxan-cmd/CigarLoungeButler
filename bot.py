@@ -299,6 +299,62 @@ async def run_healthcheck():
         return web.Response(text=html, content_type="text/html",
                             headers={"Cache-Control": "no-cache, must-revalidate"})
 
+    async def chivgami_page(request):
+        # Public CHIVGAMI ledger page. No token — same read-only community stats as /lab.
+        try:
+            _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "chivgami.html")
+            with open(_p, encoding="utf-8") as f:
+                html = f.read()
+        except Exception:
+            return web.Response(status=500, text="chivgami page missing")
+        return web.Response(text=html, content_type="text/html",
+                            headers={"Cache-Control": "no-cache, must-revalidate"})
+
+    _chivgami_cache = {"body": None, "ts": 0.0}
+
+    async def chivgami_data(request):
+        # All CHIVGAMI first-occurrences as compact [td,k,d,minter,iso] arrays. Cached ~60s.
+        import time as _t
+        now = _t.time()
+        if _chivgami_cache["body"] is not None and (now - _chivgami_cache["ts"]) < 60:
+            return web.Response(text=_chivgami_cache["body"], content_type="application/json")
+        try:
+            from datetime import datetime as _dt
+            from utils import db as _db
+            cgs = await _db.chivgamis_since(_dt(1970, 1, 1))
+        except RuntimeError:
+            return web.Response(status=503, text="database unavailable")
+        except Exception as _e:
+            print(f"[CHIVGAMI] web data error: {_e}")
+            return web.Response(status=500, text="chivgami unavailable")
+        minted = [[c["td"], c["k"], c["d"], c.get("name") or "?",
+                   c["ts"].isoformat() if c.get("ts") else ""] for c in cgs]
+        body = json.dumps({"minted": minted}, default=str, ensure_ascii=False)
+        _chivgami_cache["body"], _chivgami_cache["ts"] = body, now
+        return web.Response(text=body, content_type="application/json")
+
+    async def chivgami_line_data(request):
+        # Every occurrence of one exact statline (?line=td/k/d): who + when, oldest first.
+        import re as _re
+        _nums = _re.findall(r"\d+", request.query.get("line", ""))
+        if len(_nums) < 3:
+            return web.Response(text=json.dumps({"error": "line must be td/k/d"}),
+                                content_type="application/json")
+        try:
+            from utils import db as _db
+            hist = await _db.statline_history(int(_nums[0]), int(_nums[1]), int(_nums[2]))
+        except RuntimeError:
+            return web.Response(status=503, text="database unavailable")
+        except Exception as _e:
+            print(f"[CHIVGAMI] web line error: {_e}")
+            return web.Response(status=500, text="chivgami line unavailable")
+        out = [{"name": h.get("name") or "?", "ts": h["ts"].isoformat() if h.get("ts") else ""}
+               for h in hist]
+        return web.Response(
+            text=json.dumps({"line": f"{int(_nums[0])}/{int(_nums[1])}/{int(_nums[2])}",
+                             "occurrences": out}, default=str, ensure_ascii=False),
+            content_type="application/json")
+
     _bounty_cache = {"body": None, "ts": 0.0}
 
     async def bounty_data(request):
@@ -678,6 +734,9 @@ async def run_healthcheck():
     app.router.add_get("/hof", hof_page)
     app.router.add_get("/hof/data", hof_data)
     app.router.add_get("/lab/card", card_data)
+    app.router.add_get("/chivgami", chivgami_page)
+    app.router.add_get("/chivgami/data", chivgami_data)
+    app.router.add_get("/chivgami/line", chivgami_line_data)
     app.router.add_get("/bounty/data", bounty_data)
     app.router.add_get("/join", join_page)
     app.router.add_get("/join/status", join_page)
