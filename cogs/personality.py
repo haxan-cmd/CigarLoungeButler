@@ -2666,6 +2666,47 @@ class PersonalityCog(commands.Cog):
         emb.set_footer(text="Counted from every scorecard name the Butler has learned.")
         await interaction.followup.send(embed=emb)
 
+    @app_commands.command(name="chivgami", description="The CHIVGAMI record book: unique statlines minted, top minters, and the latest.")
+    async def chivgami(self, interaction: discord.Interaction):
+        # Kept to the skynet channel so the ledger has a home (slash commands otherwise
+        # work anywhere). SKYNET_CHANNEL_ID=0 disables the gate.
+        _sky = getattr(config, 'SKYNET_CHANNEL_ID', 0)
+        if _sky and interaction.channel_id != _sky:
+            await interaction.response.send_message(
+                f"The chivgami ledger is kept in <#{_sky}>. Ask me there.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        try:
+            cgs = await _db.chivgamis_since(datetime(1970, 1, 1))   # all first-occurrences, oldest-first
+        except Exception as e:
+            await interaction.followup.send(f"Couldn't open the chivgami ledger: {e}", ephemeral=True)
+            return
+        if not cgs:
+            await interaction.followup.send(
+                "No chivgamis minted yet. A statline becomes a chivgami the first time its exact "
+                "TD/K/D is ever posted.", ephemeral=True)
+            return
+        from collections import Counter
+        total = len(cgs)
+        _mint = Counter(((c.get('name') or 'Unknown').strip() or 'Unknown') for c in cgs)
+        _medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        top_lines = [f"{_medals.get(i, f'`#{i}`')} **{nm}** — {n}"
+                     for i, (nm, n) in enumerate(_mint.most_common(10), 1)]
+        rec_lines = []
+        for c in list(reversed(cgs))[:15]:               # most recent first
+            _when = c['ts'].strftime('%b %d, %Y') if c.get('ts') else ''
+            rec_lines.append(f"`{c['td']}/{c['k']}/{c['d']}` by **{(c.get('name') or '?').strip()}**"
+                             + (f" · {_when}" if _when else ""))
+        emb = discord.Embed(
+            colour=0xC9A24B,
+            title="📜 The CHIVGAMI Ledger",
+            description=(f"**{total}** unique statline{'s' if total != 1 else ''} have been minted. "
+                        "A line becomes a chivgami the first time its exact TD/K/D is ever posted here."))
+        emb.add_field(name="Most chivgamis minted", value="\n".join(top_lines) or "—", inline=False)
+        emb.add_field(name="Latest lines", value="\n".join(rec_lines) or "—", inline=False)
+        emb.set_footer(text="Every brand-new takedowns/kills/deaths line, forever.")
+        await interaction.followup.send(embed=emb)
+
     @app_commands.command(name="dedupe_aliases", description="Clean up misspelt/duplicate in-game names (mod only).")
     @app_commands.describe(apply="Leave off to preview; set True to actually remove duplicates.")
     async def dedupe_aliases(self, interaction: discord.Interaction, apply: bool = False):
