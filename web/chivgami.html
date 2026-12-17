@@ -51,12 +51,6 @@ a{color:var(--gold)}
 .empty{color:var(--mut);font-style:italic;padding:8px 0;font-size:13px}
 .row.clk{cursor:pointer;border-radius:8px;padding-left:4px;padding-right:4px;margin:0 -4px}
 .row.clk:hover{background:#ffffff10}
-#chart{margin-top:22px}
-.chartscroll{overflow:auto;max-height:72vh;border:1px solid var(--grid);border-radius:8px;background:#10110f}
-.chartscroll canvas{display:block;image-rendering:pixelated}
-.axl{color:var(--mut);font-size:11px;margin:8px 2px 0}
-.tip{color:var(--ink);font-size:12.5px;margin-top:8px;min-height:18px;opacity:0;transition:opacity .1s}
-.tip .sl{font-family:ui-monospace,Menlo,Consolas,monospace}
 </style>
 </head>
 <body>
@@ -70,13 +64,11 @@ a{color:var(--gold)}
     <span class="hint">3 numbers = a statline · anything else = a player</span>
   </div>
   <div id="view"></div>
-  <div id="chart"></div>
 </div>
 <script>
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let MINTED=[];  // [td,k,d,name,iso]
 let MOST=[];    // [td,k,d,count]
-let GRID=[];    // [td,k,count] occurrence cells for the achievement-map heatmap
 function pickLine(td,k,d){ const q=document.getElementById('q'); q.value=td+'/'+k+'/'+d; renderStatline(td,k,d); window.scrollTo({top:Math.max(0,q.getBoundingClientRect().top+window.scrollY-80),behavior:'smooth'}); }
 function fmtDate(iso){ if(!iso)return''; const d=new Date(iso); if(isNaN(d))return''; return d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});}
 function medal(i){return ['🥇','🥈','🥉'][i-1]||('#'+i);}
@@ -111,34 +103,6 @@ async function renderStatline(td,k,d){
     view.innerHTML='<div class="card"><h3><span class="sl">'+td+'/'+k+'/'+d+'</span> · recorded '+occ.length+' time'+(occ.length===1?' (a one-of-one)':'s')+' · first = the chivgami</h3>'+rows+'</div>';
   }catch(e){view.innerHTML='<div class="card"><div class="empty">Could not load that line.</div></div>';}
 }
-function renderChart(){
-  const host=document.getElementById('chart');
-  if(!GRID.length){host.innerHTML='';return;}
-  let maxTd=0,maxK=0,maxC=1; const map={};
-  for(const g of GRID){const td=g[0],k=g[1],c=g[2]; map[td+','+k]=c; if(td>maxTd)maxTd=td; if(k>maxK)maxK=k; if(c>maxC)maxC=c;}
-  const cell=4, W=(maxK+1)*cell, H=(maxTd+1)*cell;
-  host.innerHTML='<div class="card"><h3>Achievement map <span style="text-transform:none;color:var(--mut)">· kills across, takedowns down · greener = recorded more, black = never hit (a gap to fill)</span></h3>'
-    +'<div class="chartscroll"><canvas id="cvs" width="'+W+'" height="'+H+'"></canvas></div>'
-    +'<div class="tip" id="tip">Hover a cell for its exact takedowns / kills and how many runs landed it.</div></div>';
-  const cvs=document.getElementById('cvs'), ctx=cvs.getContext('2d');
-  ctx.fillStyle='#10110f'; ctx.fillRect(0,0,W,H);
-  const lg=Math.log(maxC+1);
-  for(const g of GRID){const t=Math.log(g[2]+1)/lg;
-    ctx.fillStyle='rgb('+Math.round(16+t*26)+','+Math.round(70+t*175)+','+Math.round(40+t*30)+')';
-    ctx.fillRect(g[1]*cell, g[0]*cell, cell, cell);
-  }
-  const tip=document.getElementById('tip');
-  cvs.addEventListener('mousemove',function(ev){
-    const r=cvs.getBoundingClientRect();
-    const k=Math.floor((ev.clientX-r.left)/r.width*cvs.width/cell);
-    const td=Math.floor((ev.clientY-r.top)/r.height*cvs.height/cell);
-    if(td<0||k<0||td>maxTd||k>maxK){tip.style.opacity=.55;return;}
-    const c=map[td+','+k]||0;
-    tip.innerHTML='<span class="sl">'+td+' TD · '+k+' K</span> — '+(c?(c+' run'+(c>1?'s':'')):'never recorded');
-    tip.style.opacity=1;
-  });
-  tip.style.opacity=.55;
-}
 function onSearch(){
   const q=document.getElementById('q').value.trim();
   if(!q){renderDefault();return;}
@@ -152,14 +116,12 @@ function onSearch(){
     const j=await r.json();
     MINTED=j.minted||[];
     MOST=j.most_recorded||[];
-    GRID=j.grid||[];
   }catch(e){ document.getElementById('view').innerHTML='<div class="card"><div class="empty">Could not load the ledger.</div></div>'; return;}
   const players=new Set(MINTED.map(m=>(m[3]||'?'))).size;
   document.getElementById('stats').innerHTML=
     '<div class="stat"><div class="n">'+MINTED.length.toLocaleString()+'</div><div class="l">Unique lines minted</div></div>'+
     '<div class="stat"><div class="n">'+players.toLocaleString()+'</div><div class="l">Players who’ve minted</div></div>';
   renderDefault();
-  renderChart();
   let t; document.getElementById('q').addEventListener('input',function(){clearTimeout(t);t=setTimeout(onSearch,180);});
 })();
 </script>

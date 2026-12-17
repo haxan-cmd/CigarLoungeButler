@@ -654,7 +654,7 @@ async def statline_occurrences(takedowns, kills, deaths, exclude_link=None):
     pool = _pool_check()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT COUNT(*) AS n, "
+            "SELECT COUNT(DISTINCT COALESCE(NULLIF(s1.message_link,''), s1.id::text)) AS n, "
             "       (SELECT player_name FROM submissions s2 "
             "          WHERE s2.takedowns=$1 AND s2.kills=$2 AND s2.deaths=$3 "
             "            AND COALESCE(s2.message_link,'') <> $4 "
@@ -714,11 +714,15 @@ async def statline_history(takedowns, kills, deaths):
     pool = _pool_check()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT player_name, submitted_at, message_link FROM submissions "
-            "WHERE takedowns=$1 AND kills=$2 AND deaths=$3 "
-            "  AND COALESCE(feats,'') NOT ILIKE '%resubmit%' "
-            "  AND COALESCE(feats,'') NOT ILIKE '%unlisted%' "
-            "ORDER BY submitted_at ASC",
+            "SELECT player_name, submitted_at, message_link FROM ("
+            "  SELECT DISTINCT ON (COALESCE(NULLIF(message_link,''), id::text)) "
+            "         player_name, submitted_at, message_link "
+            "  FROM submissions "
+            "  WHERE takedowns=$1 AND kills=$2 AND deaths=$3 "
+            "    AND COALESCE(feats,'') NOT ILIKE '%resubmit%' "
+            "    AND COALESCE(feats,'') NOT ILIKE '%unlisted%' "
+            "  ORDER BY COALESCE(NULLIF(message_link,''), id::text), submitted_at ASC"
+            ") q ORDER BY submitted_at ASC",
             td, k, d,
         )
     return [{'name': r['player_name'], 'ts': r['submitted_at'], 'link': r['message_link']}
@@ -733,35 +737,18 @@ async def most_recorded_statlines(limit=15):
     pool = _pool_check()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT takedowns AS td, kills AS k, deaths AS d, COUNT(*) AS n FROM submissions "
+            "SELECT takedowns AS td, kills AS k, deaths AS d, "
+            "       COUNT(DISTINCT COALESCE(NULLIF(message_link,''), id::text)) AS n FROM submissions "
             "WHERE takedowns IS NOT NULL AND kills IS NOT NULL AND deaths IS NOT NULL "
             "  AND COALESCE(feats,'') NOT ILIKE '%resubmit%' "
             "  AND COALESCE(feats,'') NOT ILIKE '%unlisted%' "
             "GROUP BY takedowns, kills, deaths "
-            "HAVING COUNT(*) > 1 "
-            "ORDER BY COUNT(*) DESC, takedowns DESC "
+            "HAVING COUNT(DISTINCT COALESCE(NULLIF(message_link,''), id::text)) > 1 "
+            "ORDER BY n DESC, takedowns DESC "
             "LIMIT $1",
             _lim,
         )
     return [{'td': r['td'], 'k': r['k'], 'd': r['d'], 'count': r['n']} for r in rows]
-
-
-async def td_kills_matrix():
-    """CHIVGAMI 'achievement map': occurrence count per (takedowns, kills) cell across all
-    LISTED runs (deaths collapsed) — data for the scorigami-style heatmap. Returns a list
-    of [td, k, count]. Resubmit/Unlisted excluded; absurd outliers (>1000) dropped so the
-    grid can't blow up."""
-    pool = _pool_check()
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT takedowns AS td, kills AS k, COUNT(*) AS n FROM submissions "
-            "WHERE takedowns IS NOT NULL AND kills IS NOT NULL "
-            "  AND takedowns BETWEEN 0 AND 1000 AND kills BETWEEN 0 AND 1000 "
-            "  AND COALESCE(feats,'') NOT ILIKE '%resubmit%' "
-            "  AND COALESCE(feats,'') NOT ILIKE '%unlisted%' "
-            "GROUP BY takedowns, kills",
-        )
-    return [[r['td'], r['k'], r['n']] for r in rows]
 
 
 async def add_submission(
