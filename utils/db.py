@@ -746,6 +746,24 @@ async def most_recorded_statlines(limit=15):
     return [{'td': r['td'], 'k': r['k'], 'd': r['d'], 'count': r['n']} for r in rows]
 
 
+async def td_kills_matrix():
+    """CHIVGAMI 'achievement map': occurrence count per (takedowns, kills) cell across all
+    LISTED runs (deaths collapsed) — data for the scorigami-style heatmap. Returns a list
+    of [td, k, count]. Resubmit/Unlisted excluded; absurd outliers (>1000) dropped so the
+    grid can't blow up."""
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT takedowns AS td, kills AS k, COUNT(*) AS n FROM submissions "
+            "WHERE takedowns IS NOT NULL AND kills IS NOT NULL "
+            "  AND takedowns BETWEEN 0 AND 1000 AND kills BETWEEN 0 AND 1000 "
+            "  AND COALESCE(feats,'') NOT ILIKE '%resubmit%' "
+            "  AND COALESCE(feats,'') NOT ILIKE '%unlisted%' "
+            "GROUP BY takedowns, kills",
+        )
+    return [[r['td'], r['k'], r['n']] for r in rows]
+
+
 async def add_submission(
     timestamp, discord_name, discord_id, weapon, cls, map_name, faction,
     takedowns, kills, deaths, vip, feats, message_link,

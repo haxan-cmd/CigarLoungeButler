@@ -323,6 +323,7 @@ async def run_healthcheck():
             from utils import db as _db
             cgs = await _db.chivgamis_since(_dt(1970, 1, 1))
             most = await _db.most_recorded_statlines(20)
+            grid = await _db.td_kills_matrix()
         except RuntimeError:
             return web.Response(status=503, text="database unavailable")
         except Exception as _e:
@@ -331,7 +332,7 @@ async def run_healthcheck():
         minted = [[c["td"], c["k"], c["d"], c.get("name") or "?",
                    c["ts"].isoformat() if c.get("ts") else ""] for c in cgs]
         most_recorded = [[m["td"], m["k"], m["d"], m["count"]] for m in most]
-        body = json.dumps({"minted": minted, "most_recorded": most_recorded},
+        body = json.dumps({"minted": minted, "most_recorded": most_recorded, "grid": grid},
                           default=str, ensure_ascii=False)
         _chivgami_cache["body"], _chivgami_cache["ts"] = body, now
         return web.Response(text=body, content_type="application/json")
