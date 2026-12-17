@@ -49,6 +49,8 @@ a{color:var(--gold)}
 .row .v{color:var(--mut);flex:none;font-size:12px}
 .sl{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--gold)}
 .empty{color:var(--mut);font-style:italic;padding:8px 0;font-size:13px}
+.row.clk{cursor:pointer;border-radius:8px;padding-left:4px;padding-right:4px;margin:0 -4px}
+.row.clk:hover{background:#ffffff10}
 </style>
 </head>
 <body>
@@ -66,6 +68,8 @@ a{color:var(--gold)}
 <script>
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let MINTED=[];  // [td,k,d,name,iso]
+let MOST=[];    // [td,k,d,count]
+function pickLine(td,k,d){ const q=document.getElementById('q'); q.value=td+'/'+k+'/'+d; renderStatline(td,k,d); window.scrollTo({top:Math.max(0,q.getBoundingClientRect().top+window.scrollY-80),behavior:'smooth'}); }
 function fmtDate(iso){ if(!iso)return''; const d=new Date(iso); if(isNaN(d))return''; return d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});}
 function medal(i){return ['🥇','🥈','🥉'][i-1]||('#'+i);}
 function renderDefault(){
@@ -74,8 +78,9 @@ function renderDefault(){
   const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,10);
   const recent=[...MINTED].reverse().slice(0,20);
   const top_html=top.map((e,i)=>'<div class="row"><span class="r">'+medal(i+1)+'</span><span class="nm">'+esc(e[0])+'</span><span class="v">'+e[1]+'</span></div>').join('')||'<div class="empty">None yet.</div>';
+  const most_html=MOST.map((m,i)=>'<div class="row clk" onclick="pickLine('+m[0]+','+m[1]+','+m[2]+')"><span class="r">'+medal(i+1)+'</span><span class="sl nm">'+m[0]+'/'+m[1]+'/'+m[2]+'</span><span class="v">'+m[3]+'×</span></div>').join('')||'<div class="empty">No line has been hit more than once yet.</div>';
   const rec_html=recent.map(m=>'<div class="row"><span class="sl">'+m[0]+'/'+m[1]+'/'+m[2]+'</span><span class="nm" style="text-align:right">'+esc(m[3])+'</span><span class="v">'+fmtDate(m[4])+'</span></div>').join('')||'<div class="empty">None yet.</div>';
-  view.innerHTML='<div class="grid"><div class="card"><h3>Most chivgamis minted</h3>'+top_html+'</div><div class="card"><h3>Latest lines</h3>'+rec_html+'</div></div>';
+  view.innerHTML='<div class="grid"><div class="card"><h3>Most chivgamis minted</h3>'+top_html+'</div><div class="card"><h3>Most recorded lines <span style="text-transform:none;color:var(--mut)">(click to see who)</span></h3>'+most_html+'</div></div><div class="card" style="margin-top:16px"><h3>Latest lines</h3>'+rec_html+'</div>';
 }
 function renderPlayer(q){
   const ql=q.toLowerCase();
@@ -110,6 +115,7 @@ function onSearch(){
     const r=await fetch('/chivgami/data',{cache:'no-store'});
     const j=await r.json();
     MINTED=j.minted||[];
+    MOST=j.most_recorded||[];
   }catch(e){ document.getElementById('view').innerHTML='<div class="card"><div class="empty">Could not load the ledger.</div></div>'; return;}
   const players=new Set(MINTED.map(m=>(m[3]||'?'))).size;
   document.getElementById('stats').innerHTML=

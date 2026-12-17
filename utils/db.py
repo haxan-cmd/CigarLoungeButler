@@ -725,6 +725,27 @@ async def statline_history(takedowns, kills, deaths):
             for r in rows]
 
 
+async def most_recorded_statlines(limit=15):
+    """CHIVGAMI companion: the exact TD/K/D statlines recorded the MOST times (the
+    'classics' — a line everyone keeps landing). Returns [{td,k,d,count}] desc, only lines
+    hit more than once. Resubmit/Unlisted excluded."""
+    _lim = max(1, min(int(limit), 50))
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT takedowns AS td, kills AS k, deaths AS d, COUNT(*) AS n FROM submissions "
+            "WHERE takedowns IS NOT NULL AND kills IS NOT NULL AND deaths IS NOT NULL "
+            "  AND COALESCE(feats,'') NOT ILIKE '%resubmit%' "
+            "  AND COALESCE(feats,'') NOT ILIKE '%unlisted%' "
+            "GROUP BY takedowns, kills, deaths "
+            "HAVING COUNT(*) > 1 "
+            "ORDER BY COUNT(*) DESC, takedowns DESC "
+            "LIMIT $1",
+            _lim,
+        )
+    return [{'td': r['td'], 'k': r['k'], 'd': r['d'], 'count': r['n']} for r in rows]
+
+
 async def add_submission(
     timestamp, discord_name, discord_id, weapon, cls, map_name, faction,
     takedowns, kills, deaths, vip, feats, message_link,

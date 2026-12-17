@@ -2769,6 +2769,12 @@ class PersonalityCog(commands.Cog):
         _medals = {1: "🥇", 2: "🥈", 3: "🥉"}
         top_lines = [f"{_medals.get(i, f'`#{i}`')} **{nm}** — {n}"
                      for i, (nm, n) in enumerate(_mint.most_common(10), 1)]
+        try:
+            most = await _db.most_recorded_statlines(10)
+        except Exception:
+            most = []
+        most_lines = [f"{_medals.get(i, f'`#{i}`')} `{m['td']}/{m['k']}/{m['d']}` — {m['count']}×"
+                      for i, m in enumerate(most, 1)]
         rec_lines = []
         for c in list(reversed(cgs))[:15]:               # most recent first
             _when = c['ts'].strftime('%b %d, %Y') if c.get('ts') else ''
@@ -2781,6 +2787,8 @@ class PersonalityCog(commands.Cog):
                         "A line becomes a chivgami the first time its exact TD/K/D is ever posted here.\n"
                         "*Tip: `/chivgami player:<name>` for one player's lines, `/chivgami statline:204/100/25` for a line's history.*"))
         emb.add_field(name="Most chivgamis minted", value="\n".join(top_lines) or "—", inline=False)
+        if most_lines:
+            emb.add_field(name="Most recorded lines", value="\n".join(most_lines), inline=False)
         emb.add_field(name="Latest lines", value="\n".join(rec_lines) or "—", inline=False)
         emb.set_footer(text="Every brand-new takedowns/kills/deaths line, forever.")
         await interaction.followup.send(embed=emb)
