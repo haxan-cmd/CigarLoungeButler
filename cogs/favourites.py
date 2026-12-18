@@ -707,9 +707,15 @@ async def update_title_roles(guild, stats, include_weekly=True):
                                  for m in current_holders) if r is not None]
             _inc = max(_incs, key=lambda r: (r[0], -r[1])) if _incs else None
             if _inc is not None and _chal is not None:
-                _better = _chal[0] > _inc[0] or (_chal[0] == _inc[0] and _chal[1] < _inc[1] - 1e-6)
+                # Board titles move on BOARD COUNT only. best_placement_title uses average
+                # placement to pick a display #1, but that tiebreak wobbles every run, so a
+                # challenger tied on boards kept stealing the role (and spamming the
+                # announcement) whenever their average nudged ahead. The title now changes
+                # hands only when the challenger holds strictly MORE boards; an equal count
+                # keeps the incumbent, so two count-tied players can't thrash it.
+                _better = _chal[0] > _inc[0]
                 if not _better:
-                    continue  # challenger doesn't clearly beat the incumbent -> no swap
+                    continue  # challenger doesn't hold more boards -> no swap
 
         for old_member in current_holders:
             try:
