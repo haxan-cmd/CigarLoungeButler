@@ -26,8 +26,11 @@ def test_weapon_and_map_boards_are_takedowns():
 def test_kills_companion_must_be_flagged_as_kills_board():
     assert is_kills_board("Messer Kills") is True
     assert is_kills_board("Messer") is False
-    # board_unit alone is NOT sufficient to exclude it — this is the trap the fix guards.
-    assert board_unit("Messer Kills") == "TDs"
+    # is_kills_board (above) is the authoritative kills-board check for the title exclusion.
+    # board_unit ALSO returns "kills" for a weapon's Highest-Kills companion board now, since
+    # it stores kills — the old "TDs" default made the Butler report a kills board as a
+    # takedown board.
+    assert board_unit("Messer Kills") == "kills"
     assert board_unit("100 Kills") == "kills"
 
 
