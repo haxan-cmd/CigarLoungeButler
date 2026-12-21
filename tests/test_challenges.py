@@ -8,8 +8,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from utils.challenges import (describe, parse_special, parse_ts, run_qualifies,
-                              special_weapon_ok)
+from utils.challenges import (describe, parse_special, parse_specials, parse_ts,
+                              run_qualifies, special_weapon_ok)
 
 
 FIELD_TEST = {
@@ -216,6 +216,77 @@ def test_plain_td_floor_still_single_run():
     s = parse_special({'special_challenge': '125+ takedowns using Maul', 'weapons': {'Maul': {'total': 1}}})
     assert s['min_td'] == 125
     assert s['need'] == 1
+
+
+# Kills-threshold bonus (new): a pure kill count, not takedowns.
+KILLS_B = {'special_challenge': '100 kill game using any bounty weapon',
+           'weapons': {w: {'total': 1} for w in ['Maul', 'Messer']}}
+# Lobby-difficulty bonus (new): an Outmatched (or harder) game, via the tilt tag.
+TILT_B = {'special_challenge': '1 outmatched lobby game, any bounty weapon',
+          'weapons': {w: {'total': 1} for w in ['Maul', 'Messer']}}
+
+
+def test_kills_challenge_fields():
+    s = parse_special(KILLS_B)
+    assert s['min_kills'] == 100
+    assert s['min_td'] == 0          # a kills challenge doesn't also force 100 TD
+    assert s['need'] == 1            # "100" is the kill floor, not the run count
+    assert s['any_weapon'] is True
+
+
+def test_kills_run_qualifies():
+    s = parse_special(KILLS_B)
+    q = lambda k: run_qualifies(KILLS_B, s, 'Maul', 40, 3, '', k)
+    assert q(100) is True            # exactly at the floor
+    assert q(120) is True
+    assert q(99) is False
+    assert run_qualifies(KILLS_B, s, 'Longsword', 40, 3, '', 150) is False  # off-roster weapon
+
+
+def test_outmatched_challenge_fields():
+    s = parse_special(TILT_B)
+    assert s['min_tilt'] == 1        # Outmatched tier index
+    assert s['min_td'] == 0
+    assert s['need'] == 1
+
+
+def test_outmatched_run_qualifies():
+    s = parse_special(TILT_B)
+    q = lambda feats: run_qualifies(TILT_B, s, 'Maul', 50, 3, feats, 20)
+    assert q('Outmatched') is True
+    assert q('Brutal') is True       # a harder lobby still counts
+    assert q('Uphill') is False      # an easier one does not
+    assert q('') is False
+    assert q('Triple, Outmatched') is True
+
+
+def test_describe_kills_and_tilt():
+    assert '100+ kills' in describe(parse_special(KILLS_B))
+    assert 'Outmatched+ lobby' in describe(parse_special(TILT_B))
+
+
+def test_kill_share_not_mistaken_for_kills():
+    # "kill share" must not trip the kills floor.
+    s = parse_special({'special_challenge': '150 takedowns, 30 kill share minimum',
+                       'weapons': {'Maul': {'total': 1}}})
+    assert s['min_kills'] is None
+    assert s['min_td'] == 150
+
+
+def test_parse_specials_splits_two_bonuses():
+    b = {'special_challenge': '100 kill game using any bounty weapon '
+                              '|| 1 outmatched lobby game using any bounty weapon',
+         'weapons': {'Maul': {'total': 1}}}
+    specs = parse_specials(b)
+    assert len(specs) == 2
+    assert specs[0]['min_kills'] == 100 and specs[0]['min_tilt'] is None
+    assert specs[1]['min_tilt'] == 1 and specs[1]['min_kills'] is None
+
+
+def test_parse_specials_single_and_empty():
+    assert len(parse_specials({'special_challenge': '150 takedowns', 'weapons': {}})) == 1
+    assert parse_specials({'special_challenge': '', 'weapons': {}}) == []
+    assert parse_specials({}) == []
 
 
 def test_parse_ts_formats():

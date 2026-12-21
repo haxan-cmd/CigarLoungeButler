@@ -235,9 +235,8 @@ async def finalize_bounty_completion(guild, bounty, player_name, player_id):
             )
         except Exception as e:
             print(f"Bounty completion ping error: {e}")
-    # Either-order bonus: credit a special run they already did, now the bounty is done.
-    if await _special_satisfied(bounty, player_id):
-        await _commit_bonus(guild, bounty, player_name, player_id)
+    # Either-order bonus: credit any bonus the player already satisfied, now the bounty is done.
+    await _award_satisfied_bonuses(guild, bounty, player_name, player_id)
     await save_bounty_state(bounty['id'], bounty['weapons'], bounty['special_done'], completions)
     try:
         await refresh_bounty_boards(guild, bounty)
@@ -425,18 +424,25 @@ def build_player_bounty_card(bounty, player_progress):
         else:
             lines.append(f"`▸ {weapon:<22} {progress:>4}`")
 
-    _spec = _parse_special(bounty)
-    _need = _spec['need'] if _spec else 1
-    sc_cur = min(player_progress.get('__special__', 0), _need)
-    sc_progress = f"{sc_cur}/{_need}"
-    lines.append(f"```")
-    lines.append(f"  {bounty['theme_emoji']} SPECIAL CHALLENGE")
-    lines.append(f"```")
-    _sc_label = _describe_special(_spec) or bounty['special_challenge']
-    if sc_cur >= _need:
-        lines.append(f"~~`▸ {_sc_label:<22} {sc_progress:>4}`~~")
-    else:
-        lines.append(f"`▸ {_sc_label:<22} {sc_progress:>4}`")
+    specs = _parse_specials(bounty)
+    if specs:
+        # __special__ is a per-slot count list; tolerate the legacy single int.
+        _sp = player_progress.get('__special__', 0)
+        if not isinstance(_sp, list):
+            _sp = [_sp]
+        lines.append("```")
+        lines.append(f"  {bounty['theme_emoji']} "
+                     + ("SPECIAL CHALLENGE" if len(specs) == 1 else "BONUS CHALLENGES"))
+        lines.append("```")
+        for i, spec in enumerate(specs):
+            need = spec['need']
+            cur = min(int(_sp[i]) if (i < len(_sp) and _sp[i] is not None) else 0, need)
+            prog = f"{cur}/{need}"
+            label = _describe_special(spec) or f"Bonus {i + 1}"
+            if cur >= need:
+                lines.append(f"~~`▸ {label:<22} {prog:>4}`~~")
+            else:
+                lines.append(f"`▸ {label:<22} {prog:>4}`")
 
     return "\n".join(lines)
 
@@ -445,6 +451,7 @@ def build_player_bounty_card(bounty, player_progress):
 # pulling in discord/db. These aliases keep the existing call sites unchanged.
 _parse_ts = _ch.parse_ts
 _parse_special = _ch.parse_special
+_parse_specials = _ch.parse_specials
 _special_weapon_ok = _ch.special_weapon_ok
 _describe_special = _ch.describe
 
@@ -510,14 +517,13 @@ async def count_player_weapon_runs(bounty, player_id):
     return out
 
 
-async def _count_special_runs(bounty, player_id):
-    """Count the player's runs INSIDE the bounty window that satisfy the challenge.
+async def _count_runs_for_spec(bounty, player_id, spec):
+    """Count the player's runs INSIDE the bounty window that satisfy ONE challenge spec.
 
-    Reads submission rows straight from the DB, so deaths (index 9) are available
-    here without threading them through the submission pipeline. Resubmits are
-    excluded, matching how they are excluded from bounty progress elsewhere.
+    Reads submission rows straight from the DB, so deaths (index 9) are available here
+    without threading them through the submission pipeline. VIP and Resubmit runs are
+    excluded (run_qualifies drops Resubmit), matching the bonus rules elsewhere.
     """
-    spec = _parse_special(bounty)
     if not spec:
         return 0
     try:
@@ -542,26 +548,43 @@ async def _count_special_runs(bounty, player_id):
     return n
 
 
-async def _special_satisfied(bounty, player_id):
-    """True once the player has enough qualifying runs for the challenge."""
-    spec = _parse_special(bounty)
-    if not spec:
-        return False
-    return (await _count_special_runs(bounty, player_id)) >= spec['need']
+async def _count_special_runs(bounty, player_id):
+    """Back-compat: qualifying runs for the FIRST bonus slot. Kept because the Butler
+    context (personality.py) imports it; internal callers use _count_runs_for_spec /
+    _special_counts."""
+    specs = _parse_specials(bounty)
+    if not specs:
+        return 0
+    return await _count_runs_for_spec(bounty, player_id, specs[0])
 
 
-async def _commit_bonus(guild, bounty, player_name, player_id):
-    """Add the player to the bonus completion board (dedup) + ping + refresh the board.
-    Caller guarantees the player has finished the bounty AND done the special run."""
+async def _special_counts(bounty, player_id):
+    """Per-bonus-slot qualifying-run counts, aligned to parse_specials order. Drives the
+    X/N progress shown per bonus on the player's forum card."""
+    out = []
+    for spec in _parse_specials(bounty):
+        try:
+            out.append(await _count_runs_for_spec(bounty, player_id, spec))
+        except Exception:
+            out.append(0)
+    return out
+
+
+async def _commit_bonus(guild, bounty, player_name, player_id, idx=0, label=None):
+    """Record a bonus completion for slot `idx` (dedup PER player+slot) + ping + refresh the
+    shared bonus board. Caller guarantees the player has finished the bounty AND the bonus
+    run. Legacy completion entries have no 'idx' and are treated as slot 0."""
     bonus = bounty.get('bonus_completions', [])
-    if any(str(e.get('id') if isinstance(e, dict) else '') == str(player_id) for e in bonus):
-        return False
-    bonus.append({'id': str(player_id), 'name': player_name})
+    _pid = str(player_id)
+    for e in bonus:
+        if isinstance(e, dict) and str(e.get('id')) == _pid and int(e.get('idx', 0)) == idx:
+            return False
+    bonus.append({'id': _pid, 'name': player_name, 'idx': idx, 'label': label or ''})
     bounty['bonus_completions'] = bonus
     bounty['special_done'] = True
     await _db.update_bounty_field(bounty['id'], 'bonus_completions', json.dumps(bonus))
     await _db.update_bounty_field(bounty['id'], 'special_done', True)
-    print(f"[BOUNTY] Bonus awarded to {player_name}")
+    print(f"[BOUNTY] Bonus {idx + 1} awarded to {player_name}")
     bounty_channel = guild.get_channel(bounty['channel_id'])
     if not bounty_channel and bounty.get('channel_id'):
         try:
@@ -572,9 +595,9 @@ async def _commit_bonus(guild, bounty, player_name, player_id):
         try:
             role = guild.get_role(bounty.get('role_id')) if bounty.get('role_id') else None
             mention = role.mention if role else ''
+            _what = label or (bounty.get('special_challenge') or 'the bonus challenge')
             await bounty_channel.send(
-                f"{mention} \u2b50 **{player_name}** completed the bonus challenge: "
-                f"**{bounty['special_challenge']}**!"
+                f"{mention} \u2b50 **{player_name}** completed the bonus challenge: **{_what}**!"
             )
         except Exception as e:
             print(f"[BOUNTY] Bonus ping error: {e}")
@@ -587,22 +610,28 @@ async def _commit_bonus(guild, bounty, player_name, player_id):
     return True
 
 
+async def _award_satisfied_bonuses(guild, bounty, player_name, player_id):
+    """Credit EVERY bonus slot the player already satisfies (dedup is internal to
+    _commit_bonus). Only called once the player has finished the main bounty — from the
+    submission path and the completion ceremony, since bonuses are earnable in either order."""
+    for idx, spec in enumerate(_parse_specials(bounty)):
+        try:
+            if (await _count_runs_for_spec(bounty, player_id, spec)) >= spec['need']:
+                await _commit_bonus(guild, bounty, player_name, player_id, idx,
+                                    _describe_special(spec) or f"Bonus {idx + 1}")
+        except Exception as _be:
+            print(f"[BOUNTY] bonus slot {idx} award error: {_be}")
+
+
 async def _try_award_bonus(guild, bounty, weapon, takedowns, player_name, player_id):
-    """Run-path: called on every submission. If THIS run is the special challenge and the
-    player has already finished the main bounty, credit the bonus. If they haven't finished
-    yet, do nothing now -- the completion path will credit this run once they do (either
-    order). No-ops unless the run is the special challenge."""
-    spec = _parse_special(bounty)
-    if not spec:
+    """Run-path: called on every submission. Credits any bonus slot the player now satisfies,
+    but ONLY if they have already finished the main bounty (a bonus run done beforehand is
+    credited later by the completion ceremony). No-ops when the bounty has no challenge."""
+    if not _parse_specials(bounty):
         return
-    # Challenges can require N qualifying runs, so a single submission is never
-    # enough on its own: re-count the player's history instead of judging this run.
     if not any(str(c.get('id')) == str(player_id) for c in bounty.get('completions', [])):
         return
-    _done = await _count_special_runs(bounty, player_id)
-    if _done < spec['need']:
-        return
-    await _commit_bonus(guild, bounty, player_name, player_id)
+    await _award_satisfied_bonuses(guild, bounty, player_name, player_id)
 
 
 async def reconcile_bounty_progress(guild, bounty, player_id, player_name=None):
@@ -662,12 +691,16 @@ async def reconcile_bounty_progress(guild, bounty, player_id, player_name=None):
                 weapons[wk] = wd
             changed = True
 
-    # Special-challenge display progress: top-up only, display-only (no bonus fired here).
+    # Special-challenge display progress (per bonus slot): top-up only, display-only.
     try:
-        truth_special = await _count_special_runs(bounty, pid)
-        stored_special = int(progress.get('__special__', 0) or 0)
-        if truth_special > stored_special:
-            progress['__special__'] = truth_special
+        truth_counts = await _special_counts(bounty, pid)
+        _stored = progress.get('__special__', [])
+        if not isinstance(_stored, list):
+            _stored = [int(_stored or 0)]
+        merged = [max(truth_counts[i], _stored[i] if i < len(_stored) else 0)
+                  for i in range(len(truth_counts))]
+        if merged != _stored:
+            progress['__special__'] = merged
             changed = True
     except Exception as _se:
         print(f"[RECONCILE] special recount failed for {pid}: {_se}")
@@ -749,12 +782,16 @@ async def correct_player_bounty_overcount(guild, player_id, player_name=None):
                 weapons[wk] = wd
             changed = True
 
-    # Special challenge: correct downward too if a run left the qualifying set.
+    # Special challenge (per bonus slot): correct downward too if a run left the qualifying set.
     try:
-        truth_special = await _count_special_runs(bounty, pid)
-        stored_special = int(progress.get('__special__', 0) or 0)
-        if truth_special < stored_special:
-            progress['__special__'] = truth_special
+        truth_counts = await _special_counts(bounty, pid)
+        _stored = progress.get('__special__', [])
+        if not isinstance(_stored, list):
+            _stored = [int(_stored or 0)]
+        corrected = [min(truth_counts[i], _stored[i]) if i < len(_stored) else truth_counts[i]
+                     for i in range(len(truth_counts))]
+        if corrected != _stored:
+            progress['__special__'] = corrected
             changed = True
     except Exception as _se:
         print(f"[EDIT] bounty down-correct special recount failed for {pid}: {_se}")
@@ -789,11 +826,10 @@ async def _refresh_special_progress(guild, bounty, player_id, player_name=None):
     or a sub-100-TD Excellent-Lethality run never ticked the display. Recounts from
     submissions (the truth), so it can only bring the counter into agreement. Display-only:
     the bonus AWARD itself is handled by _try_award_bonus."""
-    spec = _parse_special(bounty)
-    if not spec:
+    if not _parse_specials(bounty):
         return
     try:
-        truth = await _count_special_runs(bounty, str(player_id))
+        truth_counts = await _special_counts(bounty, str(player_id))
     except Exception as _e:
         print(f"[BONUS] special recount failed for {player_id}: {_e}")
         return
@@ -801,9 +837,12 @@ async def _refresh_special_progress(guild, bounty, player_id, player_name=None):
     if not row:
         return
     progress = dict(row.get('progress') or {})
-    if int(progress.get('__special__', 0) or 0) == truth:
+    _cur = progress.get('__special__', [])
+    if not isinstance(_cur, list):
+        _cur = [int(_cur or 0)]
+    if _cur == truth_counts:
         return  # already in sync
-    progress['__special__'] = truth
+    progress['__special__'] = truth_counts
     name = player_name or row.get('player_name') or ''
     _fp = row.get('forum_post_id')
     await save_player_bounty_progress(bounty['title'], str(player_id), name, _fp, progress)
@@ -818,7 +857,7 @@ async def _refresh_special_progress(guild, bounty, player_id, player_name=None):
                     await bmsgs[-1].edit(content=build_player_bounty_card(bounty, progress))
         except Exception as _fe:
             print(f"[BONUS] special-progress card re-render failed for {player_id}: {_fe}")
-    print(f"[BONUS] special progress -> {truth}/{spec['need']} for {name or player_id}")
+    print(f"[BONUS] special progress -> {truth_counts} for {name or player_id}")
 
 
 async def update_bounty(guild, weapon, player_name, player_id, takedowns):
@@ -899,7 +938,7 @@ async def update_bounty(guild, weapon, player_name, player_id, takedowns):
     # real progress (2/3) instead of sitting at 0/1 until a mod credits them.
     # Must happen before the card is rendered below.
     try:
-        player_progress['__special__'] = await _count_special_runs(bounty, player_id)
+        player_progress['__special__'] = await _special_counts(bounty, player_id)
     except Exception as _se:
         print(f"[BOUNTY] special recount failed for {player_name}: {_se}")
 
@@ -970,9 +1009,8 @@ async def update_bounty(guild, weapon, player_name, player_id, takedowns):
             except Exception as e:
                 print(f"Bounty completion ping error: {e}")
 
-        # Either-order bonus: credit a special run they already did, now the bounty is done.
-        if await _special_satisfied(bounty, player_id):
-            await _commit_bonus(guild, bounty, player_name, player_id)
+        # Either-order bonus: credit any bonus the player already satisfied, now the bounty is done.
+        await _award_satisfied_bonuses(guild, bounty, player_name, player_id)
 
     # Save updated state
     await save_bounty_state(bounty['id'], weapons, bounty['special_done'], completions)
@@ -1021,24 +1059,36 @@ def _build_bonus_board_text(bounty):
     only via /bounty status). Falls back to the raw text for mod-judged challenges the
     parser leaves undescribed (e.g. a worded "deathless")."""
     completers = bounty.get('bonus_completions', [])
-    # Show the authored wording verbatim here (the channel has room) so hunters read the
-    # real objective, e.g. "1 Deathless game using Halberd", not the compact parse label.
-    _challenge = (bounty.get('special_challenge') or '').strip()
+    # Show the authored wording verbatim (the channel has room) so hunters read the real
+    # objective. With two bonus slots ('||'-separated), show each with its own completers;
+    # entries carry an 'idx' (legacy string / idx-less entries belong to slot 0).
+    parts = [p.strip() for p in (bounty.get('special_challenge') or '').split('||') if p.strip()]
+    if not parts:
+        parts = [(bounty.get('special_challenge') or '').strip()]
+    multi = len(parts) > 1
     lines = [
         "```",
         "╭──────────────────────────────╮",
         f"  {bounty['theme_emoji']} BONUS COMPLETIONS {bounty['theme_emoji']}",
         "╰──────────────────────────────╯",
     ]
-    if _challenge:
-        lines.append(f"  {_challenge}")
-        lines.append("")
-    if completers:
-        for idx, entry in enumerate(completers, 1):
-            name = entry['name'] if isinstance(entry, dict) else entry
-            lines.append(f"{idx}. {name}")
-    else:
-        lines.append("No bonus completions yet.")
+    for i, text in enumerate(parts):
+        if multi:
+            lines.append(f"  Bonus {i + 1}: {text}" if text else f"  Bonus {i + 1}")
+        elif text:
+            lines.append(f"  {text}")
+        done = [e for e in completers if isinstance(e, dict) and int(e.get('idx', 0)) == i]
+        if i == 0:                                   # legacy entries (string or no idx) -> slot 0
+            done += [e for e in completers if not isinstance(e, dict)]
+        if done:
+            for j, e in enumerate(done, 1):
+                lines.append(f"  {j}. {e.get('name') if isinstance(e, dict) else e}")
+        else:
+            lines.append("  (none yet)" if multi else "No bonus completions yet.")
+        if multi:
+            lines.append("")
+    while lines and lines[-1] == "":
+        lines.pop()
     lines.append("```")
     return "\n".join(lines)
 
@@ -1117,7 +1167,8 @@ class BountyCog(commands.Cog):
         weapon6="Weapon slot 6 (optional)",
         weapon7="Weapon slot 7 (optional)",
         weapon8="Weapon slot 8 (optional)",
-        special_challenge="Special challenge description e.g. 100 Takedowns on Cat Claws (Katars)",
+        special_challenge="Special challenge e.g. '100 kill game using any bounty weapon'",
+        special_challenge2="Optional SECOND bonus e.g. '1 outmatched lobby game using any bounty weapon'",
         image="Bounty picture to post in the new bounty channel (optional)"
     )
     async def bounty_create(
@@ -1131,6 +1182,7 @@ class BountyCog(commands.Cog):
         weapon6: str = None,
         weapon7: str = None,
         weapon8: str = None,
+        special_challenge2: str = None,
         image: discord.Attachment = None,
     ):
         if not _is_mod(interaction):
@@ -1138,6 +1190,12 @@ class BountyCog(commands.Cog):
             return
 
         await interaction.response.send_message("Working on it.", ephemeral=True)
+
+        # Two bonus slots are stored in the one special_challenge field, '||'-joined; the
+        # tracking/board/card code splits on '||' (parse_specials). A single challenge is
+        # unchanged.
+        if special_challenge2 and special_challenge2.strip():
+            special_challenge = f"{special_challenge.strip()} || {special_challenge2.strip()}"
 
         # Deactivate any existing active bounty
         existing_bounties = await _db.get_all_bounties()
@@ -1231,23 +1289,17 @@ class BountyCog(commands.Cog):
             f"🎭 Role: {bounty_role.mention}"
         )
 
-        # Echo how the special challenge actually PARSED. It is matched by regex
-        # over free text, so a reworded challenge can silently never qualify —
-        # far better to see that here than at the end of the month.
-        _spec = _parse_special({'special_challenge': special_challenge})
-        if _spec:
-            _bits = []
-            if _spec.get('min_lethality') is not None:
-                _bits.append(f"{_spec['min_lethality']}%+ lethality")
-            if _spec['min_td']:
-                _bits.append(f"{_spec['min_td']}+ TD")
-            if _spec['max_deaths'] is not None:
-                _bits.append(f"under {_spec['max_deaths']} deaths")
-            if not _bits:
-                _bits.append(f"{_spec['min_td']}+ TD")
-            _bits.append(f"x{_spec['need']}")
-            _bits.append("any bounty weapon" if _spec['any_weapon'] else "weapon named in the text")
-            msg += f"\n\n🧪 Special challenge parsed as: **{', '.join(_bits)}**"
+        # Echo how each special challenge actually PARSED. Matched by regex over free text,
+        # so a reworded challenge can silently never qualify — far better to see it here than
+        # at month-end. Two '||'-joined bonuses are previewed separately.
+        _specs = _parse_specials({'special_challenge': special_challenge, 'weapons': weapons})
+        for _bi, _spec in enumerate(_specs):
+            _lbl = _describe_special(_spec) or f"{_spec['min_td']}+ TD"
+            _bits = [_lbl, f"x{_spec['need']}" if _spec['need'] > 1 else None,
+                     "any bounty weapon" if _spec['any_weapon'] else "weapon named in the text"]
+            _bits = [b for b in _bits if b]
+            _tag = f"Bonus {_bi + 1}" if len(_specs) > 1 else "Special challenge"
+            msg += f"\n\n🧪 {_tag} parsed as: **{', '.join(_bits)}**"
             if not _spec['any_weapon']:
                 _named = [w for w in weapons if w.lower() in _spec['text']]
                 if _named:
@@ -1468,7 +1520,7 @@ class BountyCog(commands.Cog):
 
     @bounty_group.command(name="set_special", description="Set or replace the active bounty's special challenge text (mod only)")
     @app_commands.describe(
-        text="e.g. '1 Deathless game using Halberd'. A 'deathless' challenge is mod-judged — award it with /bounty_set_bonus.")
+        text="e.g. '100 kill game using any bounty weapon'. Separate TWO bonuses with '||'. A mod-judged challenge is awarded with /bounty_set_bonus.")
     async def bounty_set_special(self, interaction: discord.Interaction, text: str):
         if not _is_mod(interaction):
             await interaction.response.send_message("That's not for you.", ephemeral=True)
@@ -1489,9 +1541,9 @@ class BountyCog(commands.Cog):
             await interaction.followup.send(f"Couldn't update the challenge: {e}", ephemeral=True)
             return
         # Echo how it will behave: auto-tracked (parser understood it) vs mod-judged.
-        _mode = ("auto-tracked by the bot"
-                 if _parse_special({'special_challenge': text})
-                 else "mod-judged — award it with /bounty_set_bonus @player")
+        _n_bonus = len(_parse_specials({'special_challenge': text}))
+        _mode = ((f"auto-tracked by the bot ({_n_bonus} bonus{'es' if _n_bonus != 1 else ''})")
+                 if _n_bonus else "mod-judged — award it with /bounty_set_bonus @player")
         await interaction.followup.send(
             f"✅ Special challenge set to:\n**{text}**\n_({_mode})_", ephemeral=True)
 
@@ -1611,23 +1663,25 @@ class BountyCog(commands.Cog):
         player_progress = player_row['progress'] if player_row else {}
         forum_post_id = player_row.get('forum_post_id') if player_row else None
 
-        _cspec = _parse_special(bounty)
-        _cneed = _cspec['need'] if _cspec else 1
-        already_done = player_progress.get('__special__', 0) >= _cneed
-
-        player_progress['__special__'] = _cneed
-
-        # Update global bounty special_done flag
+        # Mod override: mark EVERY bonus slot complete for this player (credit each idx).
+        _specs = _parse_specials(bounty)
+        _needs = [s['need'] for s in _specs] or [1]
+        player_progress['__special__'] = list(_needs)
         bounty['special_done'] = True
 
-        # Append to bonus_completions list (same pattern as completions)
         bonus_completions = bounty.get('bonus_completions', [])
-        already_in_list = any(str(e.get('id') if isinstance(e, dict) else '') == str(player_id) for e in bonus_completions)
-        if already_done and already_in_list:
-            await interaction.followup.send(f"**{player_name}** has already completed the bonus.", ephemeral=True)
+        _pid = str(player_id)
+        _added = 0
+        for _i, _s in enumerate(_specs or [None]):
+            _has = any(isinstance(e, dict) and str(e.get('id')) == _pid and int(e.get('idx', 0)) == _i
+                       for e in bonus_completions)
+            if not _has:
+                bonus_completions.append({'id': _pid, 'name': player_name, 'idx': _i,
+                                          'label': (_describe_special(_s) if _s else '') or f"Bonus {_i + 1}"})
+                _added += 1
+        if _added == 0:
+            await interaction.followup.send(f"**{player_name}** has already completed every bonus.", ephemeral=True)
             return
-        if not already_in_list:
-            bonus_completions.append({'id': str(player_id), 'name': player_name})
         bounty['bonus_completions'] = bonus_completions
         await save_bounty_state(bounty['id'], bounty['weapons'], True, bounty['completions'])
         await _db.update_bounty_field(bounty['id'], 'bonus_completions', json.dumps(bonus_completions))
