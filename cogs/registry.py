@@ -633,16 +633,16 @@ async def _season_score_bests(cached_data=None):
     """Per-player 100+kill and 200+TD run scores DURING THE CURRENT SEASON. Apex &
     Frenzied are season (bounty) stats that reset each month, so they are built from
     this season's submissions rather than the all-time boards."""
-    from datetime import datetime, timezone
+    from utils.parsing import utc_ts
     season = await _db.get_current_season()
-    sstart = season['started_at'].timestamp() if season else 0
+    sstart =season['started_at'].timestamp() if season else 0
     subs = (cached_data or {}).get('submissions') or await _db.get_all_submissions()
     kills_best, td_best = {}, {}
     for row in subs:
         if len(row) < 9:
             continue
         try:
-            ts = datetime.strptime(row[0].strip()[:19], '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp()
+            ts = utc_ts(row[0].strip()[:19])
         except Exception:
             continue
         if ts < sstart:
@@ -665,46 +665,24 @@ def _season_title_holder(best, min_runs=3):
 
 
 async def _alltime_title_holders(cached_data=None):
-    """All-time holders of the five board titles, computed IDENTICALLY to the
-    /stats "Title Standings" so the card's Current Titles can never disagree.
-    (Grand Marshal/Weapons Master/Campaign Master = board-breadth leaders;
-    Apex/Frenzied = highest average on the 100 Kills / 200 Takedowns boards.)"""
-    ld = (cached_data or {}).get('leaderboard_data') or await _db.get_all_leaderboard_data()
-    from utils.boards import non_weapon_feat_boards, is_kills_board
-    SKIP_LB = {"100 Kills", "200 Takedowns"}
-    # Non-weapon feat boards must not count as weapon boards (Weapons Master).
-    # Single source in utils.boards (tested).
-    NON_WEAPON_FEAT_BOARDS = non_weapon_feat_boards()
-    lb_groups = {}
-    for row in ld:
-        if len(row) < 4:
-            continue
-        lb_groups.setdefault(row[0].strip(), []).append(row[1].strip())
-    holder_weapon, holder_map, holder_combined = {}, {}, {}
-    for lb_name, players_on_board in lb_groups.items():
-        if lb_name in SKIP_LB or is_kills_board(lb_name):
-            continue   # Kills companion boards don't count as separate weapon boards
-        is_map = " - " in lb_name
-        is_nwf = lb_name in NON_WEAPON_FEAT_BOARDS
-        for p in players_on_board[:10]:
-            if is_map:
-                holder_map[p] = holder_map.get(p, 0) + 1
-                holder_combined[p] = holder_combined.get(p, 0) + 1
-            elif is_nwf:
-                holder_combined[p] = holder_combined.get(p, 0) + 1
-            else:
-                holder_weapon[p] = holder_weapon.get(p, 0) + 1
-                holder_combined[p] = holder_combined.get(p, 0) + 1
-    def breadth_leader(d, min_boards):
-        q = {p: v for p, v in d.items() if v >= min_boards}
-        return max(q, key=lambda p: q[p]) if q else None
+    """Current holders of the five titles. The three board titles come straight from
+    calculate_butler_stats, the SAME result that assigns the Discord roles and fills
+    the Hall of Fame. Never re-derive them here: a private copy of the rules drifted
+    (unsorted boards, no Kills boards, feat/archer boards counted, no average
+    tiebreak) and showed Grand Marshal / Weapons Master on the wrong player."""
+    from cogs.favourites import calculate_butler_stats  # lazy to avoid circular
+    _stats = await calculate_butler_stats()
+
+    def _held(k):
+        nm = _stats.get(k)
+        return nm if nm and nm != 'N/A' else None
     # Apex/Frenzied are SEASON (bounty) stats — they reset each month — so they come
     # from this season's runs, not the all-time 100 Kills / 200 Takedowns boards.
     kills_best, td_best = await _season_score_bests(cached_data)
     return {
-        'grand_marshal':   breadth_leader(holder_combined, 15),
-        'weapons_master':  breadth_leader(holder_weapon, 9),
-        'campaign_master': breadth_leader(holder_map, 6),
+        'grand_marshal':   _held('grand_marshal'),
+        'weapons_master':  _held('weapons_master'),
+        'campaign_master': _held('campaign_master'),
         'apex':            _season_title_holder(kills_best),
         'frenzied':        _season_title_holder(td_best),
     }
@@ -732,7 +710,16 @@ async def get_butler_titles_for_player(discord_id, stats=None, cached_data=None)
         ('apex',            f"{_te['apex_title']} Apex"),
         ('frenzied',        f"{_te['frenzied_title']} Frenzied"),
     ]
-    return [label for key, label in labels if holders.get(key) == player_name]
+    try:
+        _n2i = (cached_data or {}).get('name_to_id') or await _db.get_name_to_id_map()
+    except Exception:
+        _n2i = {}
+
+    def _is_me(nm):
+        # Boards can carry an older name for the same player, so match by id as well.
+        return bool(nm) and (nm == player_name
+                             or str(_n2i.get(nm.strip().lower(), '')) == discord_id_str)
+    return [label for key, label in labels if _is_me(holders.get(key))]
 
 async def get_special_ops_for_player(discord_id, cached_data=None):
     """Find qualifying Special Ops submissions (feat weapons with 100+ TD)."""
@@ -1626,6 +1613,22 @@ def _split_emoji_label(s):
     return '', s
 
 
+_LOUNGE_MEMO = {'ver': None, 'data': None}
+
+
+async def _lounge_context(subs, ident):
+    """(lounge_results, first_statlines): the whole-lounge scans every profile needs.
+    Identical for every player, so memoised on the data version and run off the loop."""
+    from utils import profile as _prof
+    ver = _db.data_version('submissions', 'players')
+    if _LOUNGE_MEMO['data'] is None or _LOUNGE_MEMO['ver'] != ver:
+        data = await asyncio.to_thread(
+            lambda: (_prof.lounge_results(subs, ident), _prof.first_statlines(subs)))
+        _LOUNGE_MEMO.update(ver=ver, data=data)
+        return data
+    return _LOUNGE_MEMO['data']
+
+
 async def build_profile_payload(player_name, discord_id, cached_data=None, guild=None):
     """Structured data for the web player profile (/lab/profile). The SAME helpers the
     Discord card uses (marks, ranks, feats, placements, PBs, bounties, titles,
@@ -1642,6 +1645,14 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
     n2i = cd.get('name_to_id') or await _db.get_name_to_id_map()
     ident = Identity(players, n2i, getattr(config, 'LEADERBOARD_NAME_OVERRIDES', {}))
     key, display = ident.resolve(player_name, did)
+    full_cd = {**cd, 'submissions': subs, 'players': players, 'name_to_id': n2i}
+    # The per-player helpers below each scan every run looking for this player's own
+    # (matched by id or a known name). Hand them just those rows; the answer is the same.
+    # Helpers that need the whole lounge (titles, legendary games) get full_cd.
+    _my_names = {nm for nm, d in n2i.items() if did and str(d) == did}
+    own = [r for r in subs if len(r) > 2 and (
+        (r[2] or '').strip() == did or (r[1] or '').strip().lower() in _my_names)]
+    cd = {**full_cd, 'submissions': own} if own else full_cd
 
     class_stats, weapon_marks = await calculate_registry_stats(did, cd)
 
@@ -1723,17 +1734,18 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
     lobby = await get_lobby_stats_for_player(did, cd)
     special_ops = await get_special_ops_for_player(did, cd)
     try:
-        legendary = await get_legendary_games_items(did, cd)
+        legendary = await get_legendary_games_items(did, full_cd)
     except Exception as _lge:
         print(f"[PROFILE] legendary games error: {_lge}")
         legendary = []
     try:
-        from cogs.favourites import calculate_butler_stats
-        _titles = await get_butler_titles_for_player(did, await calculate_butler_stats(), cd)
-    except Exception:
+        _titles = await get_butler_titles_for_player(did, None, full_cd)
+    except Exception as _te:
+        print(f"[PROFILE] titles error: {_te}")
         _titles = []
 
     rows = _prof.own_rows(subs, key, ident)
+    _results, _firsts = await _lounge_context(subs, ident)
     # Rivalries are deliberately NOT built here: the roster engine fuzzy-matches every
     # stored lobby roster and is far too slow for the main profile request. They'll be
     # served by a separate, lazily-fetched endpoint in the second pass.
@@ -1770,12 +1782,12 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
         'bounties': [{'name': b, 'place': p, 'emoji': e} for b, p, e in bounties],
         'lobby': lobby,
         'career': _prof.career_stats(rows),
-        'percentiles': _prof.lounge_percentiles(subs, key, ident),
+        'percentiles': _prof.lounge_percentiles(subs, key, ident, results=_results),
         'weapon_usage': _prof.weapon_usage(rows),
         'maps': _prof.map_records(rows),
         'recent': _prof.recent_form(rows, 15),
         'activity': _prof.activity(rows),
-        'chivgamis': _prof.player_chivgamis(subs, key, ident),
+        'chivgamis': _prof.player_chivgamis(subs, key, ident, first=_firsts),
         'peasant_runs': peasant,
     }
 
@@ -1790,9 +1802,10 @@ async def build_rivals_payload(discord_id, subs=None):
     def _pub(e, *fields):
         return {f: e.get(f) for f in ('name',) + fields} if e else None
     return {
-        'nemesis': _pub(rv.get('nemesis'), 'meetings', 'my_td', 'my_k', 'their_td', 'their_k'),
+        # my_/their_ values are already per-meeting AVERAGES; clashes = games on opposite sides.
+        'nemesis': _pub(rv.get('nemesis'), 'clashes', 'my_td', 'my_k', 'their_td', 'their_k'),
         'ally': _pub(rv.get('ally'), 'matches'),
-        'foes': [_pub(e, 'meetings', 'my_td', 'my_k', 'their_td', 'their_k')
+        'foes': [_pub(e, 'clashes', 'my_td', 'my_k', 'their_td', 'their_k')
                  for e in (rv.get('foes') or [])[:6]],
         'allies': [_pub(e, 'matches') for e in (rv.get('allies') or [])[:6]],
     }
@@ -3486,61 +3499,27 @@ class RegistryCog(commands.Cog):
 
         # ── Title standings ───────────────────────────────────────────────────────
         ld = await _db.get_all_leaderboard_data()
-        from utils.boards import non_weapon_feat_boards, is_kills_board
-        SKIP_LB = {"100 Kills", "200 Takedowns"}
-        WEAPON_FEAT_BOARDS = {"Mallet", "Knife"}
-        # Non-weapon feat boards count toward Grand Marshal but NOT Weapons Master —
-        # single source in utils.boards (tested).
-        NON_WEAPON_FEAT_BOARDS = non_weapon_feat_boards()
+        # Holders and board counts come from calculate_butler_stats, the same result that
+        # assigns the roles and fills the Hall of Fame. Never re-count boards here.
+        from cogs.favourites import calculate_butler_stats  # lazy to avoid circular
+        _tstats = await calculate_butler_stats()
 
-        lb_groups = {}
-        for row in ld:
-            if len(row) < 4:
-                continue
-            lb_name = row[0].strip()
-            p_name = row[1].strip()
-            if lb_name not in lb_groups:
-                lb_groups[lb_name] = []
-            lb_groups[lb_name].append(p_name)
+        def _boards_held(key, who):
+            return len((_tstats.get(key) or {}).get(who, []))
 
-        player_weapon_boards = 0
-        player_map_boards = 0
-        player_combined_boards = 0
-
-        holder_weapon = {}   # player -> count
-        holder_map = {}
-        holder_combined = {}
-
-        for lb_name, players_on_board in lb_groups.items():
-            if lb_name in SKIP_LB or is_kills_board(lb_name):
-                continue   # Kills companion boards don't count as separate weapon boards
-            is_map = " - " in lb_name
-            is_non_weapon_feat = lb_name in NON_WEAPON_FEAT_BOARDS
-            for i, p in enumerate(players_on_board[:10]):
-                if is_map:
-                    holder_map[p] = holder_map.get(p, 0) + 1
-                    holder_combined[p] = holder_combined.get(p, 0) + 1
-                elif is_non_weapon_feat:
-                    holder_combined[p] = holder_combined.get(p, 0) + 1
-                else:
-                    holder_weapon[p] = holder_weapon.get(p, 0) + 1
-                    holder_combined[p] = holder_combined.get(p, 0) + 1
-
-        player_weapon_boards = holder_weapon.get(resolved_name, 0)
-        player_map_boards = holder_map.get(resolved_name, 0)
-        player_combined_boards = holder_combined.get(resolved_name, 0)
-
-        # Current holders
-        def breadth_leader(d, min_boards):
-            qualified = {p: v for p, v in d.items() if v >= min_boards}
-            if not qualified:
+        def _board_holder(stat_key, placement_key):
+            nm = _tstats.get(stat_key)
+            if not nm or nm == "N/A":
                 return None, 0
-            top = max(qualified, key=lambda p: qualified[p])
-            return top, qualified[top]
+            return nm, _boards_held(placement_key, nm)
 
-        gm_holder, gm_count = breadth_leader(holder_combined, 15)
-        wm_holder, wm_count = breadth_leader(holder_weapon, 9)
-        cm_holder, cm_count = breadth_leader(holder_map, 6)
+        player_weapon_boards = _boards_held('_weapon_placements', resolved_name)
+        player_map_boards = _boards_held('_map_placements', resolved_name)
+        player_combined_boards = _boards_held('_combined_placements', resolved_name)
+
+        gm_holder, gm_count = _board_holder('grand_marshal', '_combined_placements')
+        wm_holder, wm_count = _board_holder('weapons_master', '_weapon_placements')
+        cm_holder, cm_count = _board_holder('campaign_master', '_map_placements')
 
         # Apex / Frenzied are SEASON (bounty) stats that reset each month — built from
         # this season's 100-Kill / 200-TD runs, not the all-time boards.
@@ -3568,21 +3547,10 @@ class RegistryCog(commands.Cog):
         player_kills_runs = len(kills_best.get(resolved_name, []))
         player_td_runs = len(td_best.get(resolved_name, []))
 
-        # Total board counts
-        total_combined_boards = len(set(holder_combined.keys()) and holder_combined) and len(holder_combined) or 0
-        total_weapon_boards = len(holder_weapon) if holder_weapon else 0
-        total_map_boards = len(holder_map) if holder_map else 0
-        # More accurate: count unique board names
-        from utils.boards import non_weapon_feat_boards, is_kills_board
-        # Weapon-board total must exclude non-weapon feat boards (Score, TUFF, etc.)
-        # or the Weapons Master denominator is inflated. Single source in utils.boards.
-        _NON_WEAPON_PS = non_weapon_feat_boards()
-        # Exclude Kills companion boards from the totals too (one board per weapon).
-        all_board_names = {b for b in lb_groups
-                           if b not in {"100 Kills", "200 Takedowns"} and not is_kills_board(b)}
-        total_combined_boards = len(all_board_names)
-        total_weapon_boards = len([b for b in all_board_names if " - " not in b and b not in _NON_WEAPON_PS])
-        total_map_boards = len([b for b in all_board_names if " - " in b])
+        # Total board counts (same source as the holders above)
+        total_combined_boards = _tstats.get('_combined_board_total', 0)
+        total_weapon_boards = _tstats.get('_weapon_board_total', 0)
+        total_map_boards = _tstats.get('_map_board_total', 0)
 
         _TITLE_PAD = max(len(l) for l in ["Grand Marshal", "Weapons Master", "Campaign Master", "Apex", "Frenzied"])
 
@@ -3833,8 +3801,7 @@ class RegistryCog(commands.Cog):
             except (ValueError, IndexError):
                 continue
         # Held titles are derived from the SAME holders computed for the standings
-        # below, so "Current Titles" can never disagree with "Title Standings"
-        # (previously these used calculate_butler_stats, which ranks differently).
+        # above, so "Current Titles" can never disagree with "Title Standings".
         _te2 = config.TITLE_EMOJIS
         butler_titles = []
         if gm_holder and gm_holder == resolved_name: butler_titles.append(f"{_te2['Grand Marshal']} Grand Marshal")

@@ -7,9 +7,24 @@ or class. Fuzzy fallback is restricted to longer aliases with a tight cutoff for
 the same reason.
 """
 import re
+from datetime import datetime, timezone
 from difflib import get_close_matches
+from functools import lru_cache
 
 import config
+
+
+@lru_cache(maxsize=65536)
+def utc_ts(text: str) -> float:
+    """'YYYY-MM-DD HH:MM:SS' (naive UTC, as submission rows store it) -> epoch seconds.
+    Raises ValueError on anything else, exactly like strptime. Cached, and the common
+    shape skips strptime: the season stats parse EVERY run once per season, and that
+    parsing was most of the Hall of Fame's build time."""
+    if len(text) == 19 and text[4] == text[7] == '-' and text[10] == ' ':
+        dt = datetime.fromisoformat(text)
+    else:
+        dt = datetime.strptime(text, '%Y-%m-%d %H:%M:%S')
+    return dt.replace(tzinfo=timezone.utc).timestamp()
 
 
 def _whole_match(text_lower: str, alias: str) -> bool:

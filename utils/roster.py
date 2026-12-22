@@ -26,7 +26,7 @@ Unit-tested in tests/test_roster.py.
 """
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 
 _TAG = re.compile(r'[\[\{\(<][^\]\}\)<>]{1,8}[\]\}\)>]')   # clan tags: [ABC] {xX} (99)
@@ -76,19 +76,72 @@ def resolve_name(raw, ign_index, threshold=0.86):
     """Map a raw roster name to a registered discord_id, or None if it matches
     nobody (an unregistered random). Tiers: exact on the normalised form, then
     exact on the OCR-confusable-folded form (1/l, 0/O, 5/S...), then a fuzzy
-    pass on the folded form gated at `threshold`."""
-    n = normalize_name(raw)
-    if len(n) < 2 or not ign_index:
+    pass on the folded form gated at `threshold`.
+
+    Answers are memoised per index, and a candidate is only handed to the slow
+    SequenceMatcher when a cheap upper bound says it could still win. Both are pure
+    speed-ups: the result is identical to scoring every candidate. This matters
+    because a heavy player's rosters hold tens of thousands of names, and scoring
+    each against every IGN tied up the whole bot for minutes."""
+    global _MATCH
+    if not raw or not ign_index:
         return None
-    hit = ign_index.get(n)
+    m = _MATCH
+    if m is None or m['threshold'] != threshold or len(m['index']) != len(ign_index) or (
+            m['src'] is not ign_index and m['index'] != ign_index):
+        m = _MATCH = _build_matcher(ign_index, threshold)
+    elif m['src'] is not ign_index:
+        m['src'] = ign_index      # equal content: skip the full compare next time
+    memo = m['memo']
+    if raw in memo:
+        return memo[raw]
+    if len(memo) >= _MEMO_MAX:
+        memo.clear()
+    out = memo[raw] = _match(raw, m)
+    return out
+
+
+_MEMO_MAX = 200_000
+_MATCH = None      # the current index's matcher; rebuilt when the index changes
+
+
+def _build_matcher(ign_index, threshold):
+    folded, cands = {}, []
+    for cand, did in ign_index.items():
+        fc = _fold(cand)
+        folded.setdefault(fc, did)                 # first registrant wins, as before
+        cands.append((fc, len(fc), Counter(fc), did))
+    return {'src': ign_index, 'index': dict(ign_index), 'threshold': threshold, 'folded': folded,
+            'cands': cands, 'memo': {}}
+
+
+def _match(raw, m):
+    n = normalize_name(raw)
+    if len(n) < 2:
+        return None
+    hit = m['index'].get(n)
     if hit:
         return hit
     fn = _fold(n)
+    hit = m['folded'].get(fn)
+    if hit:
+        return hit
+    la, counts, threshold = len(fn), Counter(fn), m['threshold']
     best, best_r = None, 0.0
-    for cand, did in ign_index.items():
-        fc = _fold(cand)
-        if fn == fc:
-            return did
+    for fc, lb, fc_counts, did in m['cands']:
+        total = la + lb
+        # ratio = 2*matches/total, and matches can't exceed the shorter name...
+        bound = 2.0 * min(la, lb) / total
+        if bound < threshold or bound <= best_r:
+            continue
+        # ...nor the letters the two names have in common.
+        shared = 0
+        for ch, c in fc_counts.items():
+            o = counts.get(ch, 0)
+            shared += o if o < c else c
+        bound = 2.0 * shared / total
+        if bound < threshold or bound <= best_r:
+            continue
         r = SequenceMatcher(None, fn, fc).ratio()
         if r > best_r:
             best_r, best = r, did

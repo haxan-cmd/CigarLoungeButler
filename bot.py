@@ -41,6 +41,7 @@ from utils import helpers as _shared
 
 
 _web_app = web.Application()
+_WEB_TASKS = {}   # strong refs: asyncio only keeps weak ones to background tasks
 
 
 async def run_healthcheck():
@@ -878,7 +879,84 @@ async def run_healthcheck():
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        # Let browsers keep static files instead of re-checking each one on every page.
+        # Versioned URLs (?v=N) are safe to keep for a week: bump N when the file changes.
+        if request.path.startswith("/assets/") and resp.status in (200, 304):
+            resp.headers.setdefault(
+                "Cache-Control",
+                "public, max-age=604800" if request.query.get("v") else "public, max-age=3600")
         return resp
+
+    # Stale-while-revalidate for the JSON the pages load. Building one takes seconds of
+    # Python, so once a payload exists nobody should wait on it again: a visitor gets the
+    # last copy at once and, if it's past `ttl`, a rebuild runs behind them. Simultaneous
+    # requests for the same payload share one build. Copies older than _SWR_MAX_STALE are
+    # not served (a page nobody has opened in an hour is rebuilt first).
+    _SWR_MAX_STALE = 3600
+    _swr_store = {}    # key -> (body, content_type, built_at)
+    _swr_tasks = {}    # key -> in-flight build
+
+    def _swr(handler, ttl):
+        import time as _t
+
+        async def _build(key, request):
+            resp = await handler(request)
+            if resp.status == 200:
+                if len(_swr_store) > 300:
+                    _swr_store.clear()
+                _swr_store[key] = (resp.body, resp.content_type, _t.monotonic())
+            return resp.status, resp.body, resp.content_type
+
+        def _start(key, request):
+            task = _swr_tasks.get(key)
+            if task is None:
+                task = asyncio.create_task(_build(key, request))
+                _swr_tasks[key] = task
+
+                def _done(t):
+                    _swr_tasks.pop(key, None)
+                    if not t.cancelled() and t.exception():
+                        print(f"[WEB] {key} build failed: {t.exception()}")
+                task.add_done_callback(_done)
+            return task
+
+        async def wrapped(request):
+            key = f"{handler.__name__}|{(request.query.get('p') or '').strip().lower()}"
+            hit = _swr_store.get(key)
+            if hit:
+                age = _t.monotonic() - hit[2]
+                if age <= _SWR_MAX_STALE:
+                    if age > ttl:
+                        _start(key, request)
+                    return web.Response(body=hit[0], content_type=hit[1], charset="utf-8")
+            # shield: one visitor leaving mustn't cancel a build others are waiting on
+            status, body, ctype = await asyncio.shield(_start(key, request))
+            return web.Response(status=status, body=body, content_type=ctype, charset="utf-8")
+
+        wrapped.warm = lambda: _start(f"{handler.__name__}|", None)
+        return wrapped
+
+    # These four ignore the request object, so they can be pre-built with none.
+    _hof_swr = _swr(hof_data, 60)
+    _lab_swr = _swr(lab_data, 60)
+    _players_swr = _swr(players_data, 120)
+    _chivgami_swr = _swr(chivgami_data, 60)
+
+    async def _warm_web():
+        # Build the main payloads shortly after boot (every deploy empties the caches)
+        # and keep them warm, so no visitor pays for a cold build.
+        await asyncio.sleep(45)
+        while True:
+            ok = True
+            for h in (_players_swr, _hof_swr, _chivgami_swr, _lab_swr):
+                try:
+                    status, _b, _c = await asyncio.shield(h.warm())
+                    ok = ok and status == 200
+                except Exception as _we:
+                    print(f"[WEB] warm-up error: {_we}")
+                    ok = False
+                await asyncio.sleep(3)
+            await asyncio.sleep(1200 if ok else 60)
 
     app = _web_app
     app.middlewares.append(_security_headers)
@@ -891,17 +969,17 @@ async def run_healthcheck():
     app.router.add_post("/kofi", kofi_webhook)
     app.router.add_get("/export/submissions", export_submissions)
     app.router.add_get("/lab", lab_page)
-    app.router.add_get("/lab/data", lab_data)
+    app.router.add_get("/lab/data", _lab_swr)
     app.router.add_get("/hof", hof_page)
-    app.router.add_get("/hof/data", hof_data)
+    app.router.add_get("/hof/data", _hof_swr)
     app.router.add_get("/lab/card", card_data)
-    app.router.add_get("/lab/profile", profile_data)
+    app.router.add_get("/lab/profile", _swr(profile_data, 300))
     app.router.add_get("/player/{name}", player_page)
-    app.router.add_get("/lab/profile/rivals", rivals_data)
+    app.router.add_get("/lab/profile/rivals", _swr(rivals_data, 900))
     app.router.add_get("/players", players_page)
-    app.router.add_get("/players/data", players_data)
+    app.router.add_get("/players/data", _players_swr)
     app.router.add_get("/chivgami", chivgami_page)
-    app.router.add_get("/chivgami/data", chivgami_data)
+    app.router.add_get("/chivgami/data", _chivgami_swr)
     app.router.add_get("/chivgami/line", chivgami_line_data)
     app.router.add_get("/bounty/data", bounty_data)
     app.router.add_get("/join", join_page)
@@ -923,6 +1001,7 @@ async def run_healthcheck():
     port = int(os.environ.get("PORT", 8080))
     site = web.TCPSite(runner, "0.0.0.0", port)
     await site.start()
+    _WEB_TASKS["warm"] =asyncio.create_task(_warm_web())
     print(f"✅ Healthcheck server running on port {port}")
 
 intents = discord.Intents.default()

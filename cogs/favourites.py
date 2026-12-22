@@ -8,7 +8,7 @@ from discord.ext import commands
 
 import config
 import utils.db as _db
-from utils.parsing import is_vip
+from utils.parsing import is_vip, utc_ts
 from utils.helpers import is_mod
 
 MOD_ROLE_ID                = config.MOD_ROLE_ID
@@ -71,7 +71,7 @@ async def _calculate_butler_stats_uncached(week_start=None, week_end=None):
             if not row or not row[0].strip():
                 continue
             try:
-                ts = datetime.strptime(row[0].strip(), '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp()
+                ts = utc_ts(row[0].strip())
                 if week_start <= ts < week_end:
                     # Skip resubmissions (old runs, not new weekly activity) and
                     # unlisted runs (mod-excluded from boards/records by /unlist_submission)
@@ -901,7 +901,7 @@ async def compute_featured(season):
         if len(r) < 9 or not r[0].strip():
             continue
         try:
-            ts = datetime.strptime(r[0].strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+            ts = utc_ts(r[0].strip())
         except Exception:
             continue
         if start_ts <= ts < end_ts:
@@ -1529,8 +1529,7 @@ def _community_tz():
 def _sub_in_window(row, start_ts, end_ts=None):
     """True if a submission row's submitted_at falls in [start_ts, end_ts)."""
     try:
-        ts = datetime.strptime((row[0] or '').strip(), '%Y-%m-%d %H:%M:%S').replace(
-            tzinfo=timezone.utc).timestamp()
+        ts = utc_ts((row[0] or '').strip())
     except Exception:
         return False
     if ts < start_ts:

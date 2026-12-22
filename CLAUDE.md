@@ -211,7 +211,15 @@ Sheets era). Cogs index into them positionally. Key maps:
   `/lab`, `/chivgami`, `/join`. The nav markup is repeated in each page (Stats Lab is a
   dropdown holding Lab + Chivgami); its dropdown styles live in `assets/nav.css`, so a nav
   change means editing every page's `<nav class="clnav">`. Player names site-wide link to
-  `/player/<name>`.
+  `/player/<name>`. The heavy JSON routes are wrapped in `_swr` (bot.py): visitors get the
+  last built copy at once and a rebuild runs behind them; `_warm_web` pre-builds the main
+  four after boot. Browsers keep `/assets/*?v=N` for a week, so BUMP `v` when you edit
+  `motion.css`, `motion.js` or `nav.css`.
+- Title holders (Grand Marshal / Weapons Master / Campaign Master) and board counts come
+  ONLY from `favourites.calculate_butler_stats`. The card and `/playerstats` once re-derived
+  them with their own rules and showed the titles on the wrong player.
+- Parse submission timestamps with `utils.parsing.utc_ts` (cached), not `strptime`, in any
+  loop over all runs.
 - Butler lore: `lore/chiv2_lore.md` holds the Chiv 2 faction and world lore; it is
   injected into the Butler chat context on relevant keywords (`personality.py`
   `_lore_context`), not held permanently in the system prompt.

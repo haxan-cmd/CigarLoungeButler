@@ -42,6 +42,47 @@ def test_resolve_fuzzy_tolerates_ocr_noise():
     assert resolve_name("Zzzq", IGN) is None
 
 
+def _resolve_by_brute_force(raw, idx, threshold=0.86):
+    """The original matcher: score every candidate. The fast one must agree with it."""
+    from difflib import SequenceMatcher
+    from utils.roster import _fold
+    n = normalize_name(raw)
+    if len(n) < 2 or not idx:
+        return None
+    if idx.get(n):
+        return idx[n]
+    fn = _fold(n)
+    best, best_r = None, 0.0
+    for cand, did in idx.items():
+        fc = _fold(cand)
+        if fn == fc:
+            return did
+        r = SequenceMatcher(None, fn, fc).ratio()
+        if r > best_r:
+            best_r, best = r, did
+    return best if best_r >= threshold else None
+
+
+def test_fast_matcher_agrees_with_brute_force():
+    import random
+    rng = random.Random(7)
+    letters = "abcdeilos015"
+    names = ["".join(rng.choice(letters) for _ in range(rng.randint(3, 14))) for _ in range(60)]
+    idx = build_ign_index([(str(i), [nm]) for i, nm in enumerate(names)])
+    probes = []
+    for nm in names:                       # near misses: drop, swap, add a character
+        i = rng.randrange(len(nm))
+        probes += [nm, nm[:i] + nm[i + 1:], nm[:i] + "x" + nm[i + 1:], nm + "z", nm[::-1]]
+    for p in probes:
+        assert resolve_name(p, idx) == _resolve_by_brute_force(p, idx), p
+
+
+def test_matcher_memo_follows_the_index():
+    # Same name, different registry: a remembered answer must not leak across.
+    assert resolve_name("Newbie", build_ign_index([("1", ["Alice"])])) is None
+    assert resolve_name("Newbie", build_ign_index([("9", ["Newbie"])])) == "9"
+
+
 # ── coverage gate ────────────────────────────────────────────────────────────
 def test_has_roster_coverage():
     subs = [sub(10, "Alice", "1")]

@@ -117,15 +117,23 @@ def career_stats(rows):
     return acc.result()
 
 
-def lounge_percentiles(subs, key, identity, min_games=5):
-    """For each career stat: {value, rank, of, top_pct} against every player with
-    at least `min_games` listed runs. top_pct is the 'top X%' figure (1 = best).
-    A stat is None when the player is under min_games or has no value for it."""
+def lounge_results(subs, identity):
+    """{player key: career stats} for the whole lounge. The same for every profile, so
+    callers can compute it once and hand it to lounge_percentiles."""
     accs = defaultdict(_Acc)
     for r in subs:
         if len(r) > _D and not excluded(r):
             accs[_key(r, identity)].add(r)
-    results = {k: a.result() for k, a in accs.items()}
+    return {k: a.result() for k, a in accs.items()}
+
+
+def lounge_percentiles(subs, key, identity, min_games=5, results=None):
+    """For each career stat: {value, rank, of, top_pct} against every player with
+    at least `min_games` listed runs. top_pct is the 'top X%' figure (1 = best).
+    A stat is None when the player is under min_games or has no value for it.
+    Pass a precomputed lounge_results() as `results` to skip the full scan."""
+    if results is None:
+        results = lounge_results(subs, identity)
     pool = {k: v for k, v in results.items() if v['games'] >= min_games}
     mine = results.get(key)
     out = {}
@@ -245,10 +253,8 @@ def activity(rows):
 
 # ── chivgamis ────────────────────────────────────────────────────────────────
 
-def player_chivgamis(subs, key, identity):
-    """Statlines (TD/K/D) this player MINTED: the first listed occurrence of that
-    exact line anywhere in the lounge was theirs. Oldest first:
-    [{td, k, d, ts, link}]. Mirrors db.chivgamis_since's first-occurrence rule."""
+def first_statlines(subs):
+    """{(td, k, d): row} for the first listed occurrence of every statline."""
     first = {}
     for r in sorted((r for r in subs if len(r) > _D and not excluded(r)),
                     key=lambda r: _s(r[_TS])):
@@ -258,6 +264,16 @@ def player_chivgamis(subs, key, identity):
         line = (td, k, d)
         if line not in first:
             first[line] = r
+    return first
+
+
+def player_chivgamis(subs, key, identity, first=None):
+    """Statlines (TD/K/D) this player MINTED: the first listed occurrence of that
+    exact line anywhere in the lounge was theirs. Oldest first:
+    [{td, k, d, ts, link}]. Mirrors db.chivgamis_since's first-occurrence rule.
+    Pass a precomputed first_statlines() as `first` to skip the full scan."""
+    if first is None:
+        first = first_statlines(subs)
     out = [{'td': ln[0], 'k': ln[1], 'd': ln[2], 'ts': _s(r[_TS])[:19],
             'link': _s(_col(r, _LINK))}
            for ln, r in first.items() if _key(r, identity) == key]

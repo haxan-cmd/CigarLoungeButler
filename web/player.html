@@ -387,7 +387,7 @@ function rivalsHtml(rv){
   let h=RIVAL_HEAD;
   const n=rv.nemesis,a=rv.ally;
   if(n){
-    const m=n.meetings||0,my=m?(n.my_td||0)/m:0,th=m?(n.their_td||0)/m:0,tot=(my+th)||1;
+    const m=n.clashes||0,my=n.my_td||0,th=n.their_td||0,tot=(my+th)||1;   // already averages
     h+='<div class="nem tint" style="--c:var(--red)"><div style="flex:1;min-width:0"><div class="lbl">Nemesis</div>'+
       '<div class="big">'+plink(n.name)+'</div><div class="muted" style="font-size:12px">'+num(m)+' lobbies on opposite sides</div>';
     if(n.my_td!=null&&m){
@@ -402,7 +402,7 @@ function rivalsHtml(rv){
   }
   const foes=(rv.foes||[]).filter(f=>f&&(!n||f.name!==n.name)).slice(0,5);
   const allies=(rv.allies||[]).filter(f=>f&&(!a||f.name!==a.name)).slice(0,5);
-  if(foes.length) h+='<div class="muted" style="font-size:11.5px;margin-top:6px">Frequent opponents</div><div class="rlist">'+foes.map(f=>'<span class="chip">'+plink(f.name)+' <small>×'+num(f.meetings)+'</small></span>').join('')+'</div>';
+  if(foes.length) h+='<div class="muted" style="font-size:11.5px;margin-top:6px">Frequent opponents</div><div class="rlist">'+foes.map(f=>'<span class="chip">'+plink(f.name)+' <small>×'+num(f.clashes)+'</small></span>').join('')+'</div>';
   if(allies.length) h+='<div class="muted" style="font-size:11.5px;margin-top:10px">Frequent teammates</div><div class="rlist">'+allies.map(f=>'<span class="chip">'+plink(f.name)+' <small>×'+num(f.matches)+'</small></span>').join('')+'</div>';
   if(!n&&!a&&!foes.length&&!allies.length) h+='<p class="muted" style="margin:0">No shared lobbies on record yet.</p>';
   return h;
