@@ -17,8 +17,9 @@ body{font-variant-numeric:tabular-nums}
    the background on :hover. */
 .card,.stat,.season,.tcard,.cblock,.about,.panel,.step,
 .card:hover,.stat:hover,.season:hover,.tcard:hover,.cblock:hover,.about:hover,.panel:hover,.step:hover{
-  background-image:radial-gradient(420px circle at var(--mx,-999px) var(--my,-999px),
-                                   rgba(224,168,76,.085),transparent 45%);
+  /* Deliberately faint: a neutral warm sheen, wide and soft, felt more than seen. */
+  background-image:radial-gradient(640px circle at var(--mx,-999px) var(--my,-999px),
+                                   rgba(255,244,228,.028),transparent 60%);
 }
 
 /* ── Cards: every card warms its border on hover; SMALL cards also lift ───────────── */
@@ -27,12 +28,12 @@ body{font-variant-numeric:tabular-nums}
              transform .22s var(--lm-ease),background-color .22s var(--lm-ease);
 }
 .card:hover,.stat:hover,.season:hover,.tcard:hover,.cblock:hover,.about:hover,.panel:hover,.step:hover{
-  border-color:rgba(224,168,76,.55);
-  box-shadow:0 8px 28px #0006,0 0 0 1px rgba(224,168,76,.12);
+  border-color:rgba(224,168,76,.28);
+  box-shadow:0 6px 22px #0004;
 }
 /* Lift only the small, self-contained cards. Big panels (charts, season blocks, tables)
    stay put so they don't move while someone is working inside them. */
-.stat:hover,.tcard:hover,.cblock:hover,.step:hover,a.card:hover{transform:translateY(-3px)}
+.stat:hover,.tcard:hover,.cblock:hover,.step:hover,a.card:hover{transform:translateY(-2px)}
 
 /* ── Ranking rows: tint + gold edge on hover ──────────────────────────────────────── *
    (.cmp .row is the Stats Lab Compare layout grid, not a ranking row — excluded.)     */
