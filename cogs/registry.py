@@ -959,7 +959,23 @@ async def get_legendary_games_for_player(discord_id, cached_data=None, cap=6):
     night), then fill remaining slots by impressiveness; deduped by game (a Triple that
     is also a 200-TD game shows once). Each line links to the actual game with its
     stats. Returns rendered card lines, or [] when the player has no feat games.
+    Selection lives in get_legendary_games_items (shared with the web profile).
     """
+    out = []
+    for g in await get_legendary_games_items(discord_id, cached_data, cap):
+        _e = g['emoji']
+        if g['td'] or g['k']:
+            _stat = f"{g['td']} TD / {g['k']} K" + (f" · {g['map']}" if g['map'] else "")
+        else:
+            _unit = 'K' if g['feat'] == '100 Kills' else ('margin' if g['feat'] == 'TUFF' else 'TD')
+            _stat = f"{g['score']} {_unit}" + (f" · {g['weapon']}" if g['weapon'] else "")
+        out.append(f"• {_e} [{_stat}]({g['link']})" if g['link'] else f"• {_e} {_stat}")
+    return out
+
+
+async def get_legendary_games_items(discord_id, cached_data=None, cap=6):
+    """Structured legendary games: [{feat, emoji, td, k, map, weapon, score, link}],
+    most impressive first. [] when none. Single source for card + web profile."""
     did = str(discord_id)
     _emoji = {
         'Triple':        FEAT_EMOJIS.get('Triple', ''),
@@ -1038,13 +1054,9 @@ async def get_legendary_games_for_player(discord_id, cached_data=None, cap=6):
     chosen.sort(key=lambda g: -g['imp'])
     out = []
     for g in chosen[:cap]:
-        _e = _emoji.get(g['feat'], '')
-        if g['td'] or g['k']:
-            _stat = f"{g['td']} TD / {g['k']} K" + (f" · {g['map']}" if g['map'] else "")
-        else:
-            _unit = 'K' if g['feat'] == '100 Kills' else ('margin' if g['feat'] == 'TUFF' else 'TD')
-            _stat = f"{g['score']} {_unit}" + (f" · {g['weapon']}" if g['weapon'] else "")
-        out.append(f"• {_e} [{_stat}]({g['link']})" if g['link'] else f"• {_e} {_stat}")
+        g = dict(g)
+        g['emoji'] = _emoji.get(g['feat'], '')
+        out.append(g)
     return out
 
 # NOTE: _SUBCLASS_PRIMARIES is defined once, at module top (line ~27), as an alias
@@ -1463,17 +1475,35 @@ async def _board_url_map(guild):
 def _feats_of_legend_lines(named_feats, feat_submissions, board_counts, flawless_pb_link='', board_url=None):
     """Feats of Legend bullet lines — shared by the registry card and /stats so
     the two renderings can never drift. Returns [] when the player has none.
-
-    flawless_pb_link (from the Flawless personal-best board) overrides the flawless
-    line's link so it always points at the player's BEST flawless game, not the
-    first one found in submission order."""
-    import re
+    The counting lives in _feats_of_legend_items (also used by the web profile);
+    this only renders those items as Discord markdown."""
     lines = []
-    if not (named_feats or feat_submissions or (board_counts or {}).get('TUFF')
-            or (board_counts or {}).get('Peasant Extractions')):
-        return lines
+    for it in _feats_of_legend_items(named_feats, feat_submissions, board_counts):
+        if it['kind'] == 'hhanded':
+            lines.append(f"• {it['emoji']} The Hundred-Handed")
+            continue
+        label, count = it['label'], it['count']
+        _bu = (board_url or {}).get(label)
+        _lbl = f"[{label}]({_bu})" if _bu else label
+        label_str = f"**{_lbl}**" if count >= 5 else f"*{_lbl}*"
+        suffix = f" ×{count}" if count > 1 else ""
+        lines.append(f"• {it['emoji']}{suffix} {label_str}")
+    return lines
+
+
+def _feats_of_legend_items(named_feats, feat_submissions, board_counts):
+    """Structured Feats of Legend: [{kind, emoji, label, count}] in card order.
+    kind is 'hhanded' (the completed Hundred-Handed feat) or 'feat'. THE single
+    source of the feat counts for both the Discord card and the web profile."""
+    import re
+    items = []
+    board_counts = board_counts or {}
+    if not (named_feats or feat_submissions or board_counts.get('TUFF')
+            or board_counts.get('Peasant Extractions')):
+        return items
     if 'hhanded' in named_feats:
-        lines.append(f"• <:hhanded:1430199468246044772> The Hundred-Handed")
+        items.append({'kind': 'hhanded', 'emoji': '<:hhanded:1430199468246044772>',
+                      'label': 'The Hundred-Handed', 'count': 1})
     # Flawless shows with link as PB; everything else groups with ×N count
     flawless_emoji = FEAT_EMOJIS['Flawless']
     flawless_entry = None
@@ -1541,15 +1571,9 @@ def _feats_of_legend_lines(named_feats, feat_submissions, board_counts, flawless
         else:
             _db_override = _board_count_map.get(normalized)
             display_count = _db_override if _db_override is not None else count
-        _bu = (board_url or {}).get(label)
-        _lbl = f"[{label}]({_bu})" if _bu else label
-        if display_count >= 5:
-            label_str = f"**{_lbl}**"
-        else:
-            label_str = f"*{_lbl}*"
-        suffix = f" ×{display_count}" if display_count > 1 else ""
         display_emojis = feat_display.get(normalized, normalized)
-        lines.append(f"• {display_emojis}{suffix} {label_str}")
+        items.append({'kind': 'feat', 'emoji': display_emojis, 'label': label,
+                      'count': display_count})
         _rendered_labels.add(label)
     _fallback_feats = [
         ('200 Takedowns', FEAT_EMOJIS['200 Takedowns']),
@@ -1564,12 +1588,209 @@ def _feats_of_legend_lines(named_feats, feat_submissions, board_counts, flawless
         _fb_count = board_counts.get(_fb_label, 0)
         if _fb_count == 0:
             continue
-        _fb_suffix = f" ×{_fb_count}" if _fb_count > 1 else ""
-        _fb_bu = (board_url or {}).get(_fb_label)
-        _fb_lbl = f"[{_fb_label}]({_fb_bu})" if _fb_bu else _fb_label
-        _fb_label_str = f"**{_fb_lbl}**" if _fb_count >= 5 else f"*{_fb_lbl}*"
-        lines.append(f"• {_fb_emoji}{_fb_suffix} {_fb_label_str}")
-    return lines
+        items.append({'kind': 'feat', 'emoji': _fb_emoji, 'label': _fb_label,
+                      'count': _fb_count})
+    return items
+
+
+async def _apply_hhanded_role(named_feats, guild, discord_id):
+    """Hundred-Handed is authoritative via the ROLE (the curated source of truth): the
+    card shows it iff the player holds the role, regardless of logged-combo data.
+    Mutates named_feats in place. No-op without a guild."""
+    if guild is None:
+        return
+    try:
+        _hhrole = guild.get_role(config.HUNDRED_HANDED_ROLE_ID)
+        _member = guild.get_member(int(discord_id))
+        if _member is None:
+            try:
+                _member = await guild.fetch_member(int(discord_id))
+            except Exception:
+                _member = None
+        if _hhrole is not None and _member is not None:
+            if _hhrole in _member.roles:
+                named_feats.add('hhanded')
+            else:
+                named_feats.discard('hhanded')
+    except (ValueError, TypeError):
+        pass
+
+
+def _split_emoji_label(s):
+    """'<:x:1> Grand Marshal' -> ('<:x:1>', 'Grand Marshal'). Titles are built as
+    f'{emoji} {name}', and neither Discord tokens nor unicode emoji contain spaces."""
+    s = (s or '').strip()
+    if s.startswith('<') or (s and ord(s[0]) > 0x2000):
+        head, _, tail = s.partition(' ')
+        return head, tail.strip()
+    return '', s
+
+
+async def build_profile_payload(player_name, discord_id, cached_data=None, guild=None):
+    """Structured data for the web player profile (/lab/profile). The SAME helpers the
+    Discord card uses (marks, ranks, feats, placements, PBs, bounties, titles,
+    legendary games), returned as plain data instead of markdown, plus web-only
+    extras from utils.profile (percentiles, weapon usage, map records, form,
+    activity, chivgamis) and rivalries. Never includes a raw discord id."""
+    from utils import profile as _prof
+    from utils.aggregates import Identity
+    from utils.ranks import HH_PRIMARIES, HH_TOTAL
+    cd = cached_data or {}
+    did = str(discord_id or '')
+    subs = cd.get('submissions') or await _db.get_all_submissions()
+    players = cd.get('players') or await _db.get_all_players()
+    n2i = cd.get('name_to_id') or await _db.get_name_to_id_map()
+    ident = Identity(players, n2i, getattr(config, 'LEADERBOARD_NAME_OVERRIDES', {}))
+    key, display = ident.resolve(player_name, did)
+
+    class_stats, weapon_marks = await calculate_registry_stats(did, cd)
+
+    def _class_total_marks(c):
+        return sum(wd.get('marks', 0) for sd in (c.get('subclasses') or {}).values()
+                   for wd in (sd.get('weapons') or {}).values())
+
+    combined = {}
+    for _wk, _wv in (weapon_marks or {}).items():
+        _wn = _wk[0] if isinstance(_wk, tuple) else _wk
+        if _wn and _wn not in ('Other', 'Multiple Weapons', 'Hybrid'):
+            combined[_wn] = combined.get(_wn, 0) + _wv
+
+    classes = []
+    for cls, c in sorted(class_stats.items(), key=lambda kv: -_class_total_marks(kv[1])):
+        subs_out = []
+        for sc, sd in c['subclasses'].items():
+            prim = set(_SUBCLASS_PRIMARIES.get(sc, []))
+            nw = sd['num_weapons']
+            weapons = []
+            for w, wd in sorted(sd['weapons'].items(), key=lambda kv: -kv[1]['marks']):
+                _, _, nxt = get_weapon_rank(wd['marks'])
+                weapons.append({
+                    'name': w, 'marks': wd['marks'], 'rank': wd['rank'],
+                    'emoji': WEAPON_RANK_EMOJIS.get(wd['rank'], WEAPON_RANK_EMOJIS.get('Unranked', '')),
+                    'next': nxt, 'primary': w in prim,
+                    'total': combined.get(w, wd['marks']),
+                    'avg_kill_share': wd.get('avg_kill_share'),
+                    'avg_warlord': wd.get('avg_warlord'),
+                    'avg_lethality': wd.get('avg_lethality'),
+                })
+            subs_out.append({
+                'name': sc, 'rank': sd['rank'],
+                'emoji': SUBCLASS_RANK_EMOJIS.get(sd['rank'], ''),
+                'marks': sd['marks'], 'num_weapons': nw,
+                'progress': (sd['marks'] % nw) if nw else 0,
+                'weapons': weapons,
+            })
+        classes.append({'name': cls, 'rank': c['rank'],
+                        'emoji': CLASS_RANK_EMOJIS.get(c['rank'], ''),
+                        'class_marks': c['class_marks'],
+                        'raw_marks': _class_total_marks(c), 'subclasses': subs_out})
+
+    _M, _V = config.MASTERY_THRESHOLD, config.VIRTUOSO_THRESHOLD
+    mastery = []
+    for w, m in sorted(combined.items(), key=lambda t: -t[1]):
+        if m >= _V:
+            st, em = 'virtuoso', config.VIRTUOSO_WEAPON_EMOJIS.get(w, getattr(config, 'VIRTUOSO_DEFAULT_EMOJI', ''))
+        elif m >= _M:
+            st, em = 'mastery', getattr(config, 'MASTERY_WEAPON_EMOJIS', {}).get(w, '')
+        else:
+            st, em = 'progress', ''
+        mastery.append({'weapon': w, 'marks': m, 'status': st, 'emoji': em})
+
+    named_feats, feat_subs, board_counts, _flp = await get_feats_for_player(did, cd)
+    await _apply_hhanded_role(named_feats, guild, did)
+    feats = _feats_of_legend_items(named_feats, feat_subs, board_counts)
+    hh = {'done': 0, 'total': HH_TOTAL, 'complete': 'hhanded' in named_feats}
+    try:
+        _req = {(sc, w) for sc, ws in HH_PRIMARIES.items() for w in ws}
+        hh['done'] = len((await _db.get_hh_done_combos(did)) & _req)
+    except Exception as _hhe:
+        print(f"[PROFILE] hh progress failed: {_hhe}")
+
+    bounties = await get_bounty_completions_for_player(did, cd)
+    _board_url = await _board_url_map(guild)
+    try:
+        _featured = await _db.get_card_featured_boards(did)
+    except Exception:
+        _featured = []
+    placements = await get_best_placements_for_player(did, top_n=None, cached_data=cd)
+    pbs = await get_personal_bests(did, cd)
+    if pbs.get('lethality_weapon'):
+        try:
+            _lavg, _ = await _db.get_weapon_avg_lethality(pbs['lethality_weapon'])
+            pbs['lethality_lounge_avg'] = round(_lavg, 1) if _lavg else None
+        except Exception:
+            pbs['lethality_lounge_avg'] = None
+    lobby = await get_lobby_stats_for_player(did, cd)
+    special_ops = await get_special_ops_for_player(did, cd)
+    try:
+        legendary = await get_legendary_games_items(did, cd)
+    except Exception as _lge:
+        print(f"[PROFILE] legendary games error: {_lge}")
+        legendary = []
+    try:
+        from cogs.favourites import calculate_butler_stats
+        _titles = await get_butler_titles_for_player(did, await calculate_butler_stats(), cd)
+    except Exception:
+        _titles = []
+
+    rows = _prof.own_rows(subs, key, ident)
+    rivals = None
+    try:
+        from utils.rivalry_service import rivalries_for
+        _rv = await rivalries_for(key, subs)
+
+        def _pub(e, *fields):
+            return {f: e.get(f) for f in ('name',) + fields} if e else None
+        rivals = {
+            'nemesis': _pub(_rv.get('nemesis'), 'meetings', 'my_td', 'my_k', 'their_td', 'their_k'),
+            'ally': _pub(_rv.get('ally'), 'matches'),
+            'foes': [_pub(e, 'meetings') for e in (_rv.get('foes') or [])[:5]],
+            'allies': [_pub(e, 'matches') for e in (_rv.get('allies') or [])[:5]],
+        }
+    except Exception as _rve:
+        print(f"[PROFILE] rivalries error: {_rve}")
+
+    peasant = []
+    try:
+        for _pr in await _db.get_peasant_runs():
+            if did and str(_pr.get('discord_id') or '') == did:
+                peasant.append({k: _pr.get(k) for k in ('map', 'faction', 'score', 'takedowns',
+                                                        'kills', 'deaths', 'kind', 'message_link')})
+    except Exception as _pe:
+        print(f"[PROFILE] peasant runs error: {_pe}")
+
+    return {
+        'name': display or player_name,
+        'title': get_player_title(len(bounties)),
+        'total_submissions': pbs.get('total_subs', 0),
+        'archetype': archetype_label(class_stats, weapon_marks),
+        'damage_style': damage_style_label(weapon_marks),
+        'titles': [dict(zip(('emoji', 'label'), _split_emoji_label(t))) for t in _titles],
+        'classes': classes,
+        'mastery': {'threshold': _M, 'virtuoso': _V, 'weapons': mastery},
+        'feats': feats,
+        'hundred_handed': hh,
+        'special_ops': [{'weapon': w, 'emoji': SPECIAL_OPS_EMOJIS.get(w, ''), 'link': l}
+                        for w, l in special_ops.items()],
+        'placements': [{'board': b, 'place': p, 'emoji': e, 'lead': g,
+                        'url': _board_url.get(b, ''), 'featured': b in (_featured or [])}
+                       for p, b, e, g in placements],
+        'personal_bests': pbs,
+        'legendary_games': [{k: g.get(k) for k in ('feat', 'emoji', 'td', 'k', 'map',
+                                                    'weapon', 'score', 'link')}
+                            for g in legendary],
+        'bounties': [{'name': b, 'place': p, 'emoji': e} for b, p, e in bounties],
+        'lobby': lobby,
+        'career': _prof.career_stats(rows),
+        'percentiles': _prof.lounge_percentiles(subs, key, ident),
+        'weapon_usage': _prof.weapon_usage(rows),
+        'maps': _prof.map_records(rows),
+        'recent': _prof.recent_form(rows, 15),
+        'activity': _prof.activity(rows),
+        'chivgamis': _prof.player_chivgamis(subs, key, ident),
+        'rivals': rivals,
+        'peasant_runs': peasant,
+    }
 
 
 async def build_registry_messages(player_name, discord_id, cached_data=None, guild=None):
@@ -1584,24 +1805,7 @@ async def build_registry_messages(player_name, discord_id, cached_data=None, gui
     player_title = get_player_title(len(bounties_done))
     mastered = await get_mastered_weapons_for_player(discord_id, cached_data)
     named_feats, feat_submissions, board_counts, flawless_pb_link = await get_feats_for_player(discord_id, cached_data)
-    # Hundred-Handed is authoritative via the ROLE (the curated source of truth): the
-    # card shows it iff the player holds the role, regardless of logged-combo data.
-    if guild is not None:
-        try:
-            _hhrole = guild.get_role(config.HUNDRED_HANDED_ROLE_ID)
-            _member = guild.get_member(int(discord_id))
-            if _member is None:
-                try:
-                    _member = await guild.fetch_member(int(discord_id))
-                except Exception:
-                    _member = None
-            if _hhrole is not None and _member is not None:
-                if _hhrole in _member.roles:
-                    named_feats.add('hhanded')
-                else:
-                    named_feats.discard('hhanded')
-        except (ValueError, TypeError):
-            pass
+    await _apply_hhanded_role(named_feats, guild, discord_id)
     special_ops = await get_special_ops_for_player(discord_id, cached_data)
     try:
         _featured = await _db.get_card_featured_boards(discord_id)

@@ -1,0 +1,104 @@
+"""Tests for utils/profile.py — the web player profile aggregations."""
+from utils.aggregates import Identity
+from utils import profile as P
+
+
+def row(ts, name, did, weapon='Messer', td=100, k=50, d=10, mp='Falmire', fac='Agatha',
+        feats='', ks='', link='', sub='Raider', score=''):
+    r = [''] * 27
+    r[0], r[1], r[2], r[3], r[4], r[5], r[6] = ts, name, did, weapon, sub, mp, fac
+    r[7], r[8], r[9], r[10], r[11], r[12] = str(td), str(k), str(d), 'No', feats, link
+    r[20], r[24] = ks, score
+    return r
+
+
+IDENT = Identity([['1', 'Alpha'], ['2', 'Bravo']], {'alpha': '1', 'alphaign': '1', 'bravo': '2'})
+
+
+def test_own_rows_collapses_ign_variant_and_drops_excluded():
+    subs = [row('2026-01-02', 'Alpha', '1'),
+            row('2026-01-01', 'AlphaIGN', ''),           # IGN, blank id -> same player
+            row('2026-01-03', 'Alpha', '1', feats='Resubmit'),
+            row('2026-01-04', 'Alpha', '1', feats='Unlisted'),
+            row('2026-01-05', 'Bravo', '2')]
+    rs = P.own_rows(subs, '1', IDENT)
+    assert [r[0] for r in rs] == ['2026-01-01', '2026-01-02']   # oldest first
+
+
+def test_career_stats_averages():
+    rs = [row('a', 'Alpha', '1', td=100, k=40, d=10, ks='20'),
+          row('b', 'Alpha', '1', td=200, k=60, d=0, ks='30')]
+    st = P.career_stats(rs)
+    assert st['games'] == 2
+    assert st['avg_td'] == 150 and st['avg_kills'] == 50
+    assert st['kd'] == 10.0                        # 100 kills / 10 deaths
+    assert st['kill_share'] == 25.0
+    assert st['lethality'] == round(100 / 300 * 100, 1)
+
+
+def test_career_stats_empty():
+    st = P.career_stats([])
+    assert st['games'] == 0 and st['avg_td'] is None
+
+
+def test_percentiles_rank_and_min_games():
+    subs = []
+    for i in range(5):
+        subs.append(row(f'2026-01-0{i+1}', 'Alpha', '1', td=150))
+        subs.append(row(f'2026-01-0{i+1}', 'Bravo', '2', td=100))
+    subs.append(row('2026-02-01', 'Charlie', '', td=999))   # only 1 game -> not in pool
+    pc = P.lounge_percentiles(subs, '1', IDENT, min_games=5)
+    assert pc['avg_td']['rank'] == 1 and pc['avg_td']['of'] == 2
+    assert pc['avg_td']['top_pct'] == 50
+    pb = P.lounge_percentiles(subs, '2', IDENT, min_games=5)
+    assert pb['avg_td']['rank'] == 2 and pb['avg_td']['top_pct'] == 100
+    assert P.lounge_percentiles(subs, 'charlie', IDENT, min_games=5)['avg_td'] is None
+
+
+def test_map_records_best_per_map_faction():
+    rs = [row('a', 'Alpha', '1', td=120, k=30, link='L1'),
+          row('b', 'Alpha', '1', td=90, k=70, link='L2'),
+          row('c', 'Alpha', '1', mp='Lionspire', fac='Mason', td=50, k=5)]
+    recs = P.map_records(rs)
+    fal = recs[0]
+    assert (fal['map'], fal['faction'], fal['runs']) == ('Falmire', 'Agatha', 2)
+    assert fal['best_td'] == 120 and fal['best_td_link'] == 'L1'
+    assert fal['best_kills'] == 70 and fal['best_kills_link'] == 'L2'
+
+
+def test_weapon_usage_sorted_by_runs():
+    rs = [row('a', 'A', '1', weapon='Maul'), row('b', 'A', '1', weapon='Messer'),
+          row('c', 'A', '1', weapon='Messer', td=180)]
+    wu = P.weapon_usage(rs)
+    assert wu[0]['weapon'] == 'Messer' and wu[0]['runs'] == 2 and wu[0]['best_td'] == 180
+
+
+def test_recent_form_newest_first_with_tilt():
+    rs = [row(f'2026-01-{i:02d}', 'A', '1', td=i) for i in range(1, 21)]
+    rs[-1][11] = 'Uphill, Outmatched'
+    rf = P.recent_form(rs, 15)
+    assert len(rf) == 15 and rf[0]['td'] == 20 and rf[-1]['td'] == 6
+    assert rf[0]['tilt'] == 'Outmatched'
+
+
+def test_activity_streak():
+    rs = [row('2026-03-01 10:00:00', 'A', '1'), row('2026-03-02 11:00:00', 'A', '1'),
+          row('2026-03-02 12:00:00', 'A', '1'), row('2026-03-03 09:00:00', 'A', '1'),
+          row('2026-03-10 09:00:00', 'A', '1')]
+    a = P.activity(rs)
+    assert a['days']['2026-03-02'] == 2
+    assert a['active_days'] == 4 and a['longest_streak'] == 3
+    assert a['first'] == '2026-03-01' and a['last'] == '2026-03-10'
+
+
+def test_activity_empty():
+    assert P.activity([])['longest_streak'] == 0
+
+
+def test_chivgamis_first_occurrence_only():
+    subs = [row('2026-01-01', 'Bravo', '2', td=100, k=50, d=10),   # Bravo mints 100/50/10
+            row('2026-01-02', 'Alpha', '1', td=100, k=50, d=10),   # repeat, not a mint
+            row('2026-01-03', 'Alpha', '1', td=101, k=50, d=10),   # Alpha mints
+            row('2026-01-00', 'Alpha', '1', td=7, k=7, d=7, feats='Resubmit')]  # excluded
+    mine = P.player_chivgamis(subs, '1', IDENT)
+    assert [(c['td'], c['k'], c['d']) for c in mine] == [(101, 50, 10)]

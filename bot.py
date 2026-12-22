@@ -288,6 +288,63 @@ async def run_healthcheck():
         _card_cache[p.lower()] = (body, now)
         return web.Response(text=body, content_type="application/json")
 
+    _profile_cache = {}   # player-name (lower) -> (body, ts)
+
+    async def profile_data(request):
+        # One player's web profile as STRUCTURED JSON (marks, ranks, mastery, feats,
+        # placements, PBs, percentiles, maps, form, activity, rivals, chivgamis) —
+        # built by registry.build_profile_payload from the same helpers as the Discord
+        # card, so the two agree. Public + read-only; no raw discord ids. Cached ~300s.
+        p = (request.query.get("p") or "").strip()
+        if not p:
+            return web.Response(status=400, text="?p= (player name) required")
+        import time as _t
+        now = _t.time()
+        _hit = _profile_cache.get(p.lower())
+        if _hit and (now - _hit[1]) < 300:
+            return web.Response(text=_hit[0], content_type="application/json")
+        try:
+            from utils.db import (get_name_to_id_map, get_all_players, get_all_submissions,
+                                   get_all_leaderboard_data, get_all_bounty_players, get_all_bounties)
+            from cogs.registry import build_profile_payload
+            n2i = await get_name_to_id_map()
+            did = n2i.get(p.lower(), "")
+            name = p
+            player_rows = await get_all_players()
+            known = set(n2i.keys())
+            for _pr in player_rows:
+                if not _pr or len(_pr) < 2:
+                    continue
+                _pn = (_pr[1] or "").strip()
+                if _pn:
+                    known.add(_pn.lower())
+                if (_pr[0] or "").strip() == did and did and _pn:
+                    name = _pn
+            # Fast-404 unknown names before the expensive build (cache-busting guard).
+            if p.lower() not in known:
+                return web.Response(status=404, text="no such player")
+            cached = {
+                'players': player_rows,
+                'name_to_id': n2i,
+                'submissions': await get_all_submissions(),
+                'leaderboard_data': await get_all_leaderboard_data(),
+                'bounty_players': await get_all_bounty_players(),
+                'bounties': await get_all_bounties(),
+            }
+            guild = bot.get_guild(config.GUILD_ID)
+            payload = await build_profile_payload(name, did, cached_data=cached, guild=guild)
+        except RuntimeError:
+            return web.Response(status=503, text="database unavailable")
+        except Exception as _e:
+            print(f"[PROFILE] web profile error for {p!r}: {_e}")
+            return web.Response(status=500, text="profile unavailable")
+        payload["did"] = _anon_id(did)
+        body = json.dumps(payload, default=str, ensure_ascii=False)
+        if len(_profile_cache) > 200:
+            _profile_cache.clear()
+        _profile_cache[p.lower()] = (body, now)
+        return web.Response(text=body, content_type="application/json")
+
     async def hof_page(request):
         # Public Hall of Fame page. No token — it's a showcase of season champions.
         try:
@@ -737,6 +794,7 @@ async def run_healthcheck():
     app.router.add_get("/hof", hof_page)
     app.router.add_get("/hof/data", hof_data)
     app.router.add_get("/lab/card", card_data)
+    app.router.add_get("/lab/profile", profile_data)
     app.router.add_get("/chivgami", chivgami_page)
     app.router.add_get("/chivgami/data", chivgami_data)
     app.router.add_get("/chivgami/line", chivgami_line_data)
