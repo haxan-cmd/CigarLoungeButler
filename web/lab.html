@@ -261,7 +261,9 @@ const TOKEN=qp.get('t')||'';
 let FIELDS=[], IDX={}, DATA=[], PMARKS=[], BOARDS={}, EMOJI={};
 let matrixStats=DEFAULT_MATRIX.slice();
 const state={
-  view:qp.get('view')||'weaponboards',
+  // ?card=<name> deep-links straight to that player's card (used by the Chivgami and
+  // Hall of Fame pages, which link player names here).
+  view:qp.get('view')||(qp.get('card')?'players':'weaponboards'),
   x:qp.get('x')||'td', y:qp.get('y')||'kills', colour:qp.get('colour')||'',
   group:'grip', compareStats:['kills','td','deaths','kd','kill_share','warlord'], compareMin:3, compareScale:'auto',
   trend:{stat:'kill_share',period:'week',split:''},
@@ -270,7 +272,7 @@ const state={
   ranking:{stat:'tilt',min:5,order:'desc',agg:'avg',q:''},
   weapons:{by:'runs',order:'asc',archer:'hide'},
   boards:{map:'',weapon:'',feat:''},
-  playercard:{name:'',loading:false,data:null,err:''},
+  playercard:{name:qp.get('card')||'',loading:false,data:null,err:''},
   filtersOpen:false,
   filters:{player:qp.get('player')||'',weapon:qp.get('weapon')||'',cls:qp.get('class')||'',
            grip:qp.get('grip')||'',faction:qp.get('faction')||'',map:qp.get('map')||'',side:qp.get('side')||'',vip:qp.get('vip')||'',diff:qp.get('diff')||''}
@@ -885,7 +887,7 @@ function lobbyGameRanking(){
     const w=Math.max(2,Math.round(Math.abs(g.p)/span*100)), sign=g.p>0?'+':'';
     const col=g.p<0?'var(--coral)':'var(--teal)';
     const inner='<span style="color:var(--mut);width:22px;text-align:right">'+(i+1)+'.</span>'
-      +'<span style="width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(nm)+'</span>'
+      +'<span class="pl" data-card="'+esc(nm)+'" title="View '+esc(nm)+'\'s card" style="width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(nm)+'</span>'
       +'<span style="flex:1;min-width:50px"><span style="display:inline-block;height:11px;border-radius:3px;background:'+col+';width:'+w+'%"></span></span>'
       +'<span style="width:170px;color:var(--mut);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+b[2]+' '+esc(b[1])+' · '+esc(mp)+'</span>'
       +'<span style="width:56px;text-align:right;font-weight:600">'+sign+g.p+'%'+(lk?' <span style="color:var(--mut)">↗</span>':'')+'</span>';
@@ -923,7 +925,7 @@ function singleGameRanking(stat){
     const col=g.v<0?'var(--coral)':'var(--teal)';
     const dv=Math.round(g.v*10)/10;
     const inner='<span style="color:var(--mut);width:22px;text-align:right">'+(i+1)+'.</span>'
-      +'<span style="width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(nm)+'</span>'
+      +'<span class="pl" data-card="'+esc(nm)+'" title="View '+esc(nm)+'\'s card" style="width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(nm)+'</span>'
       +'<span style="flex:1;min-width:50px"><span style="display:inline-block;height:11px;border-radius:3px;background:'+col+';width:'+w+'%"></span></span>'
       +'<span style="width:170px;color:var(--mut);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(ctx)+'</span>'
       +'<span style="width:56px;text-align:right;font-weight:600">'+dv+(lk?' <span style="color:var(--mut)">↗</span>':'')+'</span>';

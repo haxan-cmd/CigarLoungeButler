@@ -49,6 +49,8 @@ a{color:var(--gold)}
 .row .v{color:var(--mut);flex:none;font-size:12px}
 .sl{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--gold)}
 .empty{color:var(--mut);font-style:italic;padding:8px 0;font-size:13px}
+.pname{color:inherit;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:2px;transition:color .15s,text-decoration-color .15s}
+.pname:hover{color:var(--gold);text-decoration-color:var(--gold)}
 .row.clk{cursor:pointer;border-radius:8px;padding-left:4px;padding-right:4px;margin:0 -4px}
 .row.clk:hover{background:#ffffff10}
 </style>
@@ -74,14 +76,16 @@ let MOST=[];    // [td,k,d,count]
 function pickLine(td,k,d){ const q=document.getElementById('q'); q.value=td+'/'+k+'/'+d; renderStatline(td,k,d); window.scrollTo({top:Math.max(0,q.getBoundingClientRect().top+window.scrollY-80),behavior:'smooth'}); }
 function fmtDate(iso){ if(!iso)return''; const d=new Date(iso); if(isNaN(d))return''; return d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});}
 function medal(i){return ['🥇','🥈','🥉'][i-1]||('#'+i);}
+// A player's name, linked to their card in the Stats Lab (/lab?card=<name>).
+function plink(n){return '<a class="pname" href="/lab?card='+encodeURIComponent(n||'')+'" title="View '+esc(n)+'\u2019s card">'+esc(n)+'</a>';}
 function renderDefault(){
   const view=document.getElementById('view');
   const cnt={}; for(const m of MINTED){const nm=(m[3]||'?');cnt[nm]=(cnt[nm]||0)+1;}
   const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,10);
   const recent=[...MINTED].reverse().slice(0,20);
-  const top_html=top.map((e,i)=>'<div class="row"><span class="r">'+medal(i+1)+'</span><span class="nm">'+esc(e[0])+'</span><span class="v">'+e[1]+'</span></div>').join('')||'<div class="empty">None yet.</div>';
+  const top_html=top.map((e,i)=>'<div class="row"><span class="r">'+medal(i+1)+'</span><span class="nm">'+plink(e[0])+'</span><span class="v">'+e[1]+'</span></div>').join('')||'<div class="empty">None yet.</div>';
   const most_html=MOST.map((m,i)=>'<div class="row clk" onclick="pickLine('+m[0]+','+m[1]+','+m[2]+')"><span class="r">'+medal(i+1)+'</span><span class="sl nm">'+m[0]+'/'+m[1]+'/'+m[2]+'</span><span class="v">'+m[3]+'×</span></div>').join('')||'<div class="empty">No line has been hit more than once yet.</div>';
-  const rec_html=recent.map(m=>'<div class="row"><span class="sl">'+m[0]+'/'+m[1]+'/'+m[2]+'</span><span class="nm" style="text-align:right">'+esc(m[3])+'</span><span class="v">'+fmtDate(m[4])+'</span></div>').join('')||'<div class="empty">None yet.</div>';
+  const rec_html=recent.map(m=>'<div class="row"><span class="sl">'+m[0]+'/'+m[1]+'/'+m[2]+'</span><span class="nm" style="text-align:right">'+plink(m[3])+'</span><span class="v">'+fmtDate(m[4])+'</span></div>').join('')||'<div class="empty">None yet.</div>';
   view.innerHTML='<div class="grid"><div class="card"><h3>Most chivgamis minted</h3>'+top_html+'</div><div class="card"><h3>Most recorded lines <span style="text-transform:none;color:var(--mut)">(click to see who)</span></h3>'+most_html+'</div></div><div class="card" style="margin-top:16px"><h3>Latest lines</h3>'+rec_html+'</div>';
 }
 function renderPlayer(q){
@@ -91,7 +95,7 @@ function renderPlayer(q){
   if(!mine.length){view.innerHTML='<div class="card"><div class="empty">No chivgamis found for a player matching “'+esc(q)+'”.</div></div>';return;}
   const disp=mine[0][3];
   const rows=[...mine].reverse().map(m=>'<div class="row"><span class="sl">'+m[0]+'/'+m[1]+'/'+m[2]+'</span><span class="v" style="margin-left:auto">'+fmtDate(m[4])+'</span></div>').join('');
-  view.innerHTML='<div class="card"><h3>'+esc(disp)+' · '+mine.length+' chivgami'+(mine.length===1?'':'s')+' minted</h3>'+rows+'</div>';
+  view.innerHTML='<div class="card"><h3>'+plink(disp)+' · '+mine.length+' chivgami'+(mine.length===1?'':'s')+' minted</h3>'+rows+'</div>';
 }
 async function renderStatline(td,k,d){
   const view=document.getElementById('view');
@@ -101,7 +105,7 @@ async function renderStatline(td,k,d){
     const j=await r.json();
     const occ=j.occurrences||[];
     if(!occ.length){view.innerHTML='<div class="card"><div class="empty"><span class="sl">'+td+'/'+k+'/'+d+'</span> has never been posted here. A chivgami waiting to happen.</div></div>';return;}
-    const rows=occ.map((o,i)=>'<div class="row"><span class="r">'+(i+1)+'</span><span class="nm'+(i===0?' gold':'')+'">'+esc(o.name)+(i===0?' 👑':'')+'</span><span class="v">'+fmtDate(o.ts)+'</span></div>').join('');
+    const rows=occ.map((o,i)=>'<div class="row"><span class="r">'+(i+1)+'</span><span class="nm'+(i===0?' gold':'')+'">'+plink(o.name)+(i===0?' 👑':'')+'</span><span class="v">'+fmtDate(o.ts)+'</span></div>').join('');
     view.innerHTML='<div class="card"><h3><span class="sl">'+td+'/'+k+'/'+d+'</span> · recorded '+occ.length+' time'+(occ.length===1?' (a one-of-one)':'s')+' · first = the chivgami</h3>'+rows+'</div>';
   }catch(e){view.innerHTML='<div class="card"><div class="empty">Could not load that line.</div></div>';}
 }
