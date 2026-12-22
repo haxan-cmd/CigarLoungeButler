@@ -38,12 +38,20 @@ class FakeDB:
         self.leaderboard_data = []  # [board, name, did, score, link, weapon]
         self.players = []           # [did, name, thread, marks, count, last, wmarks, cmarks, ...]
         self.legacy_marks = []      # [name, weapon, subclass, marks, did]
+        self.archived_rows = []     # leaderboard_data rows moved off by /reset_boards
+        self.archives = []          # [(name, datetime)] newest first
 
     async def get_all_submissions(self):
         return [list(r) for r in self.submissions]
 
     async def get_all_leaderboard_data(self):
         return [list(r) for r in self.leaderboard_data]
+
+    async def get_archived_board_rows(self):
+        return [list(r) for r in self.archived_rows]
+
+    async def list_board_archives(self):
+        return list(self.archives)
 
     async def get_all_players(self):
         return [list(r) for r in self.players]
@@ -68,7 +76,7 @@ def fake_db(monkeypatch):
     fdb = FakeDB()
     for name in ("get_all_submissions", "get_all_leaderboard_data", "get_all_players",
                  "get_submissions_by_player", "get_legacy_marks_for_player",
-                 "get_leaderboard_by_board"):
+                 "get_leaderboard_by_board", "get_archived_board_rows", "list_board_archives"):
         monkeypatch.setattr(_db, name, getattr(fdb, name))
     return fdb
 

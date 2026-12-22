@@ -27,6 +27,8 @@
 - `/setup_lounge` **[Mod]** — Pin one card in the current channel with BOTH public web links: 🏆 Hall of Fame (`<domain>/hof`, season champions) and 📊 Stats Lab (`<domain>/lab`, run explorer). Two separate pages that share a "Cigar Lounge" top nav; needs `LAB_BASE_URL` set. (Boards, submissions, reactions stay native Discord — only the read-only archive/analytics surfaces live on the web.)
 
 ## Leaderboards & Boards
+**New year / fresh start →** `/reset_boards archive_as:2026` **[Mod]** previews saving the current boards to the website as "2026" and emptying the weapon, map and Score boards. Add `confirm:True` to do it, `undo:True` to reverse the latest one. Marks, personal bests, cards and feat boards are kept.
+
 **Which render command? →** `/rebuild_boards` is THE one: it recomputes a board's entries from full submission history AND repaints it correctly (maps, weapons, kills sections, ratings). Reach for it whenever a board is wrong or a render change needs to land. `/refresh_all` only reframes threads whose *structure* changed — it skips threads that already look right, so it will NOT apply a content-only change (e.g. a new embed section). `/refresh` repaints a single board in place.
 
 - `/refresh` **[Mod]** — Repaint the board in this thread (or by name) from current data.

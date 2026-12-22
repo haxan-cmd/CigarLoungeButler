@@ -261,6 +261,7 @@ const DEFAULT_MATRIX=['kills','td','deaths','kd','kill_share','warlord','tilt'];
 const qp=new URLSearchParams(location.search);
 const TOKEN=qp.get('t')||'';
 let FIELDS=[], IDX={}, DATA=[], PMARKS=[], BOARDS={}, EMOJI={};
+let BSETS=[], SETS={};   // BSETS: saved set names, newest first. SETS: name -> {boards, saved}
 let matrixStats=DEFAULT_MATRIX.slice();
 const state={
   // ?card=<name> deep-links straight to that player's card (used by the Chivgami and
@@ -1100,14 +1101,42 @@ function _rateSection(title,emoji,rows){
   if(!rows||!rows.length) return '';
   return html`<div class="bsub">${emoji} ${title}</div>${rows.map((r,i)=>_brow(i,r.name,r.pct,'','%'))}`;
 }
+// Board sets: Current arrives with the page; a saved set or All-time loads when picked.
+function _setPicker(kind){
+  const f=document.createElement('div'); f.className='f'; f.innerHTML='<label>Boards from</label>';
+  const s=document.createElement('select');
+  s.innerHTML=['Current'].concat(BSETS,['All-time']).map(function(n){
+    return '<option value="'+esc(n)+'"'+(n===state.boardSet?' selected':'')+'>'+esc(n)+'</option>';}).join('');
+  s.addEventListener('change',function(){state.boardSet=s.value;renderBoardCategory(kind);});
+  f.appendChild(s); return f;
+}
+function _loadSet(n){
+  fetch('/lab/boards?set='+encodeURIComponent(n)).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();})
+    .then(function(d){SETS[n]={boards:d.boards||{},saved:d.saved};})
+    .catch(function(){SETS[n]={boards:{},err:true};})
+    .then(function(){
+      const k={maps:'map',weaponboards:'weapon',feats:'feat'}[state.view];
+      if(state.boardSet===n&&k) renderBoardCategory(k);
+      if(SETS[n].err) delete SETS[n];   // so picking it again retries
+    });
+}
 function renderBoardCategory(kind){
   const view=document.getElementById('view'); view.innerHTML='';
+  const set=state.boardSet=state.boardSet||'Current', S=SETS[set];
+  const top=document.createElement('div'); top.className='bar';
+  if(BSETS.length) top.appendChild(_setPicker(kind));
+  if(!S){ view.appendChild(top); const l=document.createElement('div'); l.className='loading';
+    l.textContent='Loading '+set+' boards…'; view.appendChild(l); _loadSet(set); return; }
+  BOARDS=S.boards;
   const _HIDE=new Set(['Triple']);   // boards mirrored in Discord but hidden from the web tab
   const names=Object.keys(BOARDS).filter(function(n){return (BOARDS[n].kind||'weapon')===kind && !_HIDE.has(n);}).sort();
   const TITLE={map:'Map',weapon:'Weapon',feat:'Feat board'};
-  if(!names.length){ view.innerHTML='<div class="empty">No records loaded yet.</div>'; return; }
+  if(!names.length){ view.appendChild(top); const e=document.createElement('div'); e.className='empty';
+    e.textContent=S.err?'Could not load the '+set+' boards. Try again in a moment.'
+      :(BSETS.length&&set==='Current'?'Fresh boards. The first run in takes #1.':'No records loaded yet.');
+    view.appendChild(e); return; }
   if(!state.boards[kind] || (BOARDS[state.boards[kind]]||{}).kind!==kind) state.boards[kind]=names[0];
-  const ctrl=document.createElement('div'); ctrl.className='bar';
+  const ctrl=top;
   const f=document.createElement('div'); f.className='f'; f.innerHTML='<label>'+esc(TITLE[kind]||'Board')+'</label>';
   const sel=document.createElement('select'); sel.style.minWidth='240px';
   sel.innerHTML=names.map(function(n){return '<option value="'+esc(n)+'"'+(n===state.boards[kind]?' selected':'')+'>'+esc(n)+'</option>';}).join('');
@@ -1122,6 +1151,8 @@ function renderBoardCategory(kind){
   vsel.addEventListener('change',function(){state.vipFilter=vsel.value;renderBoardCategory(kind);});
   fv.appendChild(vsel); ctrl.appendChild(fv);
   view.appendChild(ctrl);
+  if(S.saved){ const n=document.createElement('div'); n.style.cssText='color:var(--mut);font-size:12.5px;margin:0 0 10px';
+    n.textContent=set+' boards, saved '+S.saved+'.'; view.appendChild(n); }
   const name=state.boards[kind], B=BOARDS[name]||{};
   const lethE=(EMOJI.titles&&EMOJI.titles.Lethality)?emojiImg(EMOJI.titles.Lethality):'🧪';
   const warE=(EMOJI.titles&&EMOJI.titles.Warlord)?emojiImg(EMOJI.titles.Warlord):'🛡️';
@@ -1392,7 +1423,8 @@ fetch('/lab/data?t='+encodeURIComponent(TOKEN))
     DATA=d.rows;
     PMARKS=d.player_marks||[];
     if(d.stat_labels){ Object.assign(LABELS,d.stat_labels); ALL_STATS=Object.keys(d.stat_labels); }
-    BOARDS=d.boards||{}; EMOJI=d.emoji||{};
+    SETS.Current={boards:d.boards||{}}; BOARDS=SETS.Current.boards; EMOJI=d.emoji||{};
+    BSETS=d.board_sets||[];
     buildFilters();
     // Delegated view clicks. A player name (data-card) opens that player's card;
     // a board name (data-board) jumps to that board; data-player is the legacy

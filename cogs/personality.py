@@ -4291,7 +4291,7 @@ class PersonalityCog(commands.Cog):
                     # the database — a player's actual best game might
                     # only exist there, not in submissions.
                     player_name_for_ld = p_row[1].strip() if len(p_row) > 1 else ''
-                    ld_for_pb = await _db.get_all_leaderboard_data()
+                    ld_for_pb = await _db.get_career_board_rows()
                     # Only genuine weapon TAKEDOWN boards feed the "best TD game".
                     # Feat boards aren't takedown-ranked — Score/Pacifist are POINTS
                     # (10k-25k), TUFF is a kill margin, Kills boards are kills — and

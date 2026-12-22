@@ -120,6 +120,12 @@ _INDEXES = [
 # All post-creation DDL. Runs once at startup. Never put ALTER/CREATE inside
 # per-call query functions (each takes a brief ACCESS EXCLUSIVE lock).
 _SCHEMA_STATEMENTS = [
+    # /reset_boards: one row per reset. payload = the boards as the website showed them.
+    "CREATE TABLE IF NOT EXISTS board_archives ("
+    "name TEXT PRIMARY KEY, archived_at TIMESTAMP NOT NULL, payload TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS leaderboard_archive ("
+    "id BIGSERIAL PRIMARY KEY, archive_name TEXT NOT NULL, board_name TEXT, player_name TEXT, "
+    "discord_id TEXT, score BIGINT, message_link TEXT, weapon TEXT)",
     "ALTER TABLE submissions ADD COLUMN IF NOT EXISTS score BIGINT",
     "ALTER TABLE players ADD COLUMN IF NOT EXISTS igns TEXT[] DEFAULT '{}'",
     "ALTER TABLE players ADD COLUMN IF NOT EXISTS kills_100_count INTEGER",
@@ -1421,7 +1427,9 @@ async def delete_submission_by_link(message_link: str):
         await conn.execute(
             "DELETE FROM submissions WHERE message_link=$1", message_link
         )
-    _cache_invalidate('submissions')  # after commit (see update_submission_feats)
+        # A removed run must stop feeding marks / personal bests from the archive too.
+        await conn.execute("DELETE FROM leaderboard_archive WHERE message_link=$1", message_link)
+    _cache_invalidate('submissions', 'leaderboard_archive')  # after commit (see update_submission_feats)
 
 
 # ── Players ───────────────────────────────────────────────────────────────────
@@ -3885,6 +3893,117 @@ async def merge_alltime_records(board_name, entries) -> None:
                 await conn.execute(
                     "INSERT INTO alltime_records (board_name, player_name, discord_id, score) "
                     "VALUES ($1,$2,$3,$4)", board_name, pn, did or '', sc)
+
+
+# ── Board resets (/reset_boards) ────────────────────────────────────────────
+
+async def list_board_archives() -> list:
+    """[(name, archived_at)] newest first."""
+    cached = _cache_get('board_archives')
+    if cached is not None:
+        return cached
+    _ver = _data_versions.get('board_archives', 0)
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT name, archived_at FROM board_archives ORDER BY archived_at DESC")
+    data = [(r['name'], r['archived_at']) for r in rows]
+    _cache_set('board_archives', data, _ver)
+    return data
+
+
+async def get_board_archive(name: str):
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        return await conn.fetchval("SELECT payload FROM board_archives WHERE name=$1", name)
+
+
+async def boards_started_at():
+    """When the current boards began: the last reset as 'YYYY-MM-DD HH:MM:SS', or None."""
+    rows = await list_board_archives()
+    return rows[0][1].strftime('%Y-%m-%d %H:%M:%S') if rows else None
+
+
+async def get_board_submissions() -> list[list]:
+    """The runs competing for the CURRENT weapon / map / Score boards. Use this, not
+    get_all_submissions, for anything that ranks those boards from runs."""
+    from utils.board_reset import runs_since
+    return runs_since(await get_all_submissions(), await boards_started_at())
+
+
+async def run_is_on_current_boards(message_link: str) -> bool:
+    """False for a run from before the last reset (editing one must not put it on the
+    fresh boards) and for a Resubmit after a reset. An unknown link counts as new."""
+    from utils.board_reset import runs_since
+    start = await boards_started_at()
+    if not start:
+        return True
+    link = (message_link or '').strip()
+    mine = [r for r in await get_all_submissions() if (r[12] or '').strip() == link]
+    return not mine or bool(runs_since(mine, start))
+
+
+async def get_archived_board_rows() -> list[list]:
+    """Rows moved off the boards by resets, in leaderboard_data shape. Marks, personal
+    bests and career counts add these to the live rows."""
+    cached = _cache_get('leaderboard_archive')
+    if cached is not None:
+        return cached
+    _ver = _data_versions.get('leaderboard_archive', 0)
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM leaderboard_archive ORDER BY id")
+    data = [[r['board_name'], r['player_name'], r['discord_id'] or '',
+             str(r['score']) if r['score'] is not None else '', r['message_link'] or '', r['weapon'] or '']
+            for r in rows]
+    _cache_set('leaderboard_archive', data, _ver)
+    return data
+
+
+async def get_career_board_rows() -> list[list]:
+    return await get_all_leaderboard_data() + await get_archived_board_rows()
+
+
+@_invalidates('leaderboard_data', 'leaderboard_archive', 'board_archives')
+async def archive_boards(name: str, boards: list, payload: str) -> int:
+    """Move every row of `boards` into the archive and record the reset, all or nothing."""
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO board_archives (name, archived_at, payload) "
+                "VALUES ($1, date_trunc('second', NOW() AT TIME ZONE 'UTC'), $2)", name, payload)
+            res = await conn.execute(
+                "WITH gone AS (DELETE FROM leaderboard_data WHERE board_name = ANY($2::text[]) RETURNING *) "
+                "INSERT INTO leaderboard_archive "
+                "(archive_name, board_name, player_name, discord_id, score, message_link, weapon) "
+                "SELECT $1, board_name, player_name, discord_id, score, message_link, weapon "
+                "FROM gone ORDER BY id", name, boards)
+    return int(res.split()[-1])
+
+
+@_invalidates('leaderboard_data', 'leaderboard_archive', 'board_archives')
+async def undo_last_archive(name: str) -> int:
+    """Put the most recent reset's rows back beside anything set since, keeping each
+    player's best per board. Raises ValueError if `name` isn't the most recent."""
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            last = await conn.fetchval("SELECT name FROM board_archives ORDER BY archived_at DESC LIMIT 1")
+            if last is None or last != name:
+                raise ValueError(f"only the latest reset can be undone ({last or 'none exist'})")
+            boards = [r['board_name'] for r in await conn.fetch(
+                "SELECT DISTINCT board_name FROM leaderboard_archive WHERE archive_name=$1", name)]
+            res = await conn.execute(
+                "WITH back AS (DELETE FROM leaderboard_archive WHERE archive_name=$1 RETURNING *) "
+                "INSERT INTO leaderboard_data (board_name, player_name, discord_id, score, message_link, weapon) "
+                "SELECT board_name, player_name, discord_id, score, message_link, weapon FROM back ORDER BY id", name)
+            await conn.execute(
+                "DELETE FROM leaderboard_data WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER ("
+                "PARTITION BY board_name, COALESCE(NULLIF(TRIM(discord_id),''), LOWER(TRIM(player_name))) "
+                "ORDER BY score DESC NULLS LAST, id) AS n FROM leaderboard_data "
+                "WHERE board_name = ANY($1::text[])) d WHERE n > 1)", boards)
+            await conn.execute("DELETE FROM board_archives WHERE name=$1", name)
+    return int(res.split()[-1])
 
 
 async def get_alltime_records(board_name):

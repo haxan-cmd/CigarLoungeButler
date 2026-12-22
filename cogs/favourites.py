@@ -274,7 +274,7 @@ async def _calculate_butler_stats_uncached(week_start=None, week_end=None):
     # Skip in weekly mode — ld is all-time and would contaminate weekly stats.
     if week_start is None:
         ld_player_boards = {}  # player -> set of board names they appear on
-        for row in ld:
+        for row in ld + await _db.get_archived_board_rows():   # career counts span resets
             if len(row) < 4:
                 continue
             lb_name = row[0].strip()
@@ -1456,7 +1456,7 @@ def render_all_time_titles_embed(stats):
     _totals = {"_combined_placements": stats.get('_combined_board_total', 0),
                "_weapon_placements":   stats.get('_weapon_board_total', 0),
                "_map_placements":       stats.get('_map_board_total', 0)}
-    embed = discord.Embed(title="All-Time Titles", colour=0xC9A24B)
+    embed = discord.Embed(title="Board Titles", colour=0xC9A24B)
     for label, key, min_boards in _ATT_TITLES:
         dct = stats.get(key) or {}
         _total = _totals.get(key, 0)

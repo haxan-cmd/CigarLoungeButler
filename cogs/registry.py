@@ -60,6 +60,13 @@ from utils.ranks import (
     get_weapon_rank, get_subclass_rank, get_class_rank, get_player_title,
 )
 
+async def _career_board_rows(cached_data=None):
+    """Board rows for CAREER numbers (marks, personal bests): the live boards plus rows
+    moved off them by /reset_boards. Anything about current placements uses the live rows."""
+    live = (cached_data or {}).get('leaderboard_data') or await _db.get_all_leaderboard_data()
+    return live + await _db.get_archived_board_rows()
+
+
 async def calculate_weapon_marks_for_player(discord_id, cached_data=None):
     """
     Count weapon marks per weapon for a player.
@@ -131,7 +138,7 @@ async def calculate_weapon_marks_for_player(discord_id, cached_data=None):
     # Only add plain weapon key if no subclass-keyed entry already exists for this weapon
     # (avoids double-counting shared weapons like Greatsword across Knight/Vanguard)
     try:
-        ld_rows = (cached_data or {}).get('leaderboard_data') or await _db.get_all_leaderboard_data()
+        ld_rows = await _career_board_rows(cached_data)
         from utils.boards import non_weapon_feat_boards as _nwfb
         _NON_WEAPON = _nwfb()
         for row in ld_rows:
@@ -1197,7 +1204,7 @@ async def get_personal_bests(discord_id, cached_data=None):
     # kills for the 100 Kills board and the weapon Kills companions.
     try:
         from utils.boards import board_unit, is_kills_board
-        _ld = (cached_data or {}).get('leaderboard_data') or await _db.get_all_leaderboard_data()
+        _ld = await _career_board_rows(cached_data)
         for _r in _ld:
             if len(_r) < 4 or not _r[3]:
                 continue
@@ -3665,7 +3672,7 @@ class RegistryCog(commands.Cog):
         # can't leak in. (A hand-typed exclusion set used to miss Score, which then
         # rendered as e.g. "Score — 27799 TD".)
         from utils.boards import board_unit as _board_unit, is_kills_board as _is_kills
-        ld_all = ld  # already fetched above
+        ld_all = await _career_board_rows({'leaderboard_data': ld})
         for ld_r in ld_all:
             if len(ld_r) < 4:
                 continue

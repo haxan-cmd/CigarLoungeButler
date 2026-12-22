@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 # Leaderboard read/write, Discord thread management, and the index builder.
 # update_leaderboards() is the main entry point — called after every submission.
 import asyncio
+import json
 import os
 import re as _re
 import discord
@@ -942,6 +943,12 @@ async def update_leaderboards(interaction, selected_weapon, selected_map, factio
     if str(selected_weapon).strip() == "Hybrid" and takedowns:
         updates.append(("Hybrid", takedowns, False, True, False))
 
+    # A run from before the last /reset_boards (someone editing an old one) or a Resubmit
+    # after it must not land on the fresh weapon / map / Score boards.
+    if not await _db.run_is_on_current_boards(message_link):
+        from utils.board_reset import resets as _resets
+        updates = [u for u in updates if not _resets(u[0])]
+
     # Board setup rows (small) fetched once; each board's ENTRIES are read targeted
     # inside the loop via the indexed get_leaderboard_by_board — no full-table scan.
     all_lb_rows = await _get_lb_records()
@@ -1586,7 +1593,7 @@ async def rebuild_score_boards(guild, board_names=None, only_player=None, render
     only_player — restrict the submission scan to one discord_id (used by edits).
     """
     all_lb_records = await _get_lb_records()
-    all_subs = await _db.get_all_submissions()
+    all_subs = await _db.get_board_submissions()   # only runs since the last /reset_boards
     summary = {'boards': 0, 'added': 0, 'updated': 0, 'evicted': 0, 'skipped': 0,
                'changed_boards': []}   # names whose rows changed (or all, with force_render)
     _to_render = []   # (rec, board_name) collected here, rendered in bounded parallel below
@@ -2224,19 +2231,30 @@ def _map_kills_ranking(lb_name, all_subs, top=10):
     return [(name, k, link, did) for k, name, link, did in rows]
 
 
-async def build_boards_payload():
-    """1:1 web mirror of the weapon / map / feat leaderboards. Stored Takedowns entries
+async def build_alltime_boards_payload():
+    """Every reset's boards and the current ones merged into one all-time set."""
+    from utils.board_reset import alltime_rows
+    subs = await _db.get_all_submissions()
+    rows = alltime_rows(await _db.get_all_leaderboard_data(), await _db.get_archived_board_rows(), subs)
+    return await build_boards_payload(rows, subs)
+
+
+async def build_boards_payload(ld=None, subs=None):
+    """The CURRENT boards, or any set of rows + the runs behind them.
+    1:1 web mirror of the weapon / map / feat leaderboards. Stored Takedowns entries
     PLUS the same live Kills / Lethality (Kill Share) / Warlord sections Discord renders,
     computed by the very functions the board embeds use (compute_board_ratings,
     _map_kills_ranking) with the same rating-placement rules — so the web page and the
     Discord boards can never drift. Read-only; served on the public /lab/data payload."""
-    ld = await _db.get_all_leaderboard_data()
-    subs = await _db.get_all_submissions()
+    if ld is None:
+        ld = await _db.get_all_leaderboard_data()
+    if subs is None:
+        subs = await _db.get_board_submissions()
     ov = getattr(config, 'LEADERBOARD_NAME_OVERRIDES', {}) or {}
     # message_link -> was that run VIP? Lets the web boards flag/filter VIP entries
     # (feat + map boards include VIP; weapon boards never do, so they stay all-false).
     _link_vip = {}
-    for _s in subs:
+    for _s in await _db.get_all_submissions():   # feat boards still hold older runs
         if len(_s) > 12 and _s[12]:
             _link_vip[(_s[12] or '').strip()] = (len(_s) > 10 and is_vip(_s[10]))
     grouped = {}
@@ -2317,6 +2335,11 @@ async def _rated_embeds(lb_name, entries, is_map, all_subs=None, overflow=0, sho
     Lethality (kills/TD) + Warlord (takedowns/team kills); map boards show
     Kill Share (kills/team kills) + Warlord (takedowns/team kills). All-time best
     5-game streak, so a rating never drops for a bad game."""
+    if all_subs is None:
+        # Live sections must cover the same runs as the board they sit on. Hybrid is a feat
+        # board, which never resets.
+        all_subs = (await _db.get_all_submissions() if lb_name == "Hybrid"
+                    else await _db.get_board_submissions())
     lr = wr = None
     rmin = 5
     # Ratings placement, themed to the board: WARLORD (takedown share) sits under
@@ -4244,6 +4267,102 @@ class LeaderboardsCog(commands.Cog):
             except Exception as _re2:
                 print(f"[REBUILD] channel fallback also failed: {_re2}")
 
+    @app_commands.command(name="reset_boards", description="Archive the weapon, map and Score boards to the website, then start them fresh (mod only).")
+    @app_commands.describe(
+        archive_as="What to call the saved boards on the website, e.g. 2026",
+        confirm="Leave off to preview. Set True to do it.",
+        undo="Set True to put this archive's entries back (latest reset only)")
+    async def reset_boards(self, interaction: discord.Interaction, archive_as: str,
+                           confirm: bool = False, undo: bool = False):
+        if not is_mod(interaction):
+            await interaction.response.send_message("That's not for you.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        from utils.board_reset import resets
+        name = archive_as.strip()
+        archives = [n for n, _ in await _db.list_board_archives()]
+
+        async def say(text):
+            # Repainting can outlast the 15-minute reply window, so fall back to the channel.
+            try:
+                await interaction.edit_original_response(content=text)
+            except Exception:
+                try:
+                    await interaction.channel.send(text)
+                except Exception as e:
+                    print(f"[RESET] couldn't report back: {e}")
+
+        if undo:
+            if not archives or archives[0] != name:
+                await say(f"Only the latest reset can be undone, and that's **{archives[0]}**."
+                          if archives else "There's no reset to undo.")
+                return
+            if not confirm:
+                await say(f"**Preview:** this puts the **{name}** entries back on the boards, keeps any better "
+                          f"scores set since, and removes **{name}** from the website.\n"
+                          f"To do it: `/reset_boards archive_as:{name} undo:True confirm:True`")
+                return
+        else:
+            if not _re.fullmatch(r"[\w][\w .'-]{0,29}", name) or name.lower() in ("all-time", "current"):
+                await say("Use a short name of letters and numbers, like `2026`.")
+                return
+            if name in archives:
+                await say(f"There's already an archive called **{name}**. Nothing was changed.")
+                return
+            rows = [r for r in await _db.get_all_leaderboard_data() if resets(r[0])]
+            if not rows:
+                await say("The weapon, map and Score boards are already empty. Nothing was changed.")
+                return
+            if not confirm:
+                await say(
+                    f"**Preview, nothing has changed yet.**\n"
+                    f"\u2022 Saves all current boards on the website as **{name}**\n"
+                    f"\u2022 Empties **{len({r[0] for r in rows})}** weapon, map and Score boards ({len(rows)} entries)\n"
+                    f"\u2022 Grand Marshal, Weapons Master and Campaign Master restart with them. The current "
+                    f"holders keep their roles until someone qualifies on the new boards\n"
+                    f"\u2022 Feat boards, marks, personal bests, player cards and bounties are not touched\n"
+                    f"\u2022 Posts a database backup first, and it can be undone\n\n"
+                    f"To do it: `/reset_boards archive_as:{name} confirm:True`")
+                return
+
+        try:
+            admin = self.bot.get_cog("AdminCog")
+            if not admin or not await admin._run_backup(reason=f"before board reset: {name}", force=True):
+                raise RuntimeError("the safety backup didn't post")
+            async with _board_lock():      # no submission can land between the save and the wipe
+                if undo:
+                    moved = await _db.undo_last_archive(name)
+                else:
+                    payload = await build_boards_payload()
+                    boards = sorted({r[0] for r in await _db.get_all_leaderboard_data() if resets(r[0])})
+                    if not payload or not boards:
+                        raise RuntimeError("the boards came back empty")
+                    moved = await _db.archive_boards(
+                        name, boards, json.dumps(payload, default=str, ensure_ascii=False))
+        except Exception as e:
+            nerve_log_error("reset_boards", e)
+            await say(f"\u274c Stopped, and the boards were not changed: {e}")
+            return
+
+        await say(f"\u2705 {'Restored' if undo else 'Archived'} **{moved}** entries. Repainting the "
+                  f"boards now, which takes a few minutes. You can keep using the server.")
+        try:
+            summary = await rebuild_boards_locked(interaction.guild, force_render=True)
+            recs = {r['Leaderboard Name']: r for r in await _get_lb_records()}
+            if "Score" in recs:
+                async with _board_lock():
+                    await _render_board(interaction.guild, recs["Score"], "Score")
+            from cogs.favourites import refresh_all_time_titles_board
+            await refresh_all_time_titles_board(interaction.guild)
+        except Exception as e:
+            nerve_log_error("reset_boards repaint", e)
+            await say(f"\u26a0\ufe0f The reset itself worked, but repainting stopped early: {e}\n"
+                      f"Run `/rebuild_boards full:True` to finish it.")
+            return
+        await say(f"\u2705 Done. {summary['boards']} boards repainted."
+                  + ("" if undo else f" **{name}** is saved in the Stats Lab on the website.\n"
+                     f"To undo: `/reset_boards archive_as:{name} undo:True`"))
+
     @app_commands.command(name="board_audit", description="Read-only: list submission scores missing from weapon/map boards (mod only).")
     @app_commands.describe(name="Optional: only this board (exact name). Blank = every weapon + map board.")
     @app_commands.autocomplete(name=_rank_name_ac)
@@ -4254,7 +4373,7 @@ class LeaderboardsCog(commands.Cog):
         await interaction.response.defer(ephemeral=True)
 
         all_lb = await _get_lb_records()
-        all_subs = await _db.get_all_submissions()
+        all_subs = await _db.get_board_submissions()
         lines = []
         total = 0
 
@@ -5065,7 +5184,7 @@ class LeaderboardsCog(commands.Cog):
             # no matching submission survive.) Pacifist runs are excluded; they own
             # the Pacifist score board.
             _best_score = {}  # key -> (score, player, link, weapon)
-            for row in sub_rows:
+            for row in await _db.get_board_submissions():
                 if len(row) < 13 or 'Unlisted' in (row[11] or ''):
                     continue
                 _k = int(row[8]) if row[8] else 0

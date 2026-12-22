@@ -2643,7 +2643,7 @@ async def _apply_edit(interaction, ev):
         try:
             from cogs.leaderboards import _map_kills_ranking as _mkr_e
             _mk_name = f"{ev.map_name} - {ev.faction}"
-            _mk_rows = _mkr_e(_mk_name, await _db.get_all_submissions())
+            _mk_rows = _mkr_e(_mk_name, await _db.get_board_submissions())
             _mk_pos = next((i + 1 for i, _r in enumerate(_mk_rows)
                             if (_r[2] or '').strip() == (ev.message_link or '').strip()), None)
             if _mk_pos is not None:
@@ -3763,7 +3763,8 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                 if len(row) > 3 and row[3] and len(row) > 2 and row[2] == discord_id_str
             ]
             beats_personal_best = not player_existing or takedowns > max(player_existing)
-            if qualifies_board and beats_personal_best:
+            if (qualifies_board and beats_personal_best
+                    and await _db.run_is_on_current_boards(message_link)):
                 react_later("<:weapon_hs:1350656128635375698>")
 
         # Update leaderboards (skip for ranged submissions)
@@ -3867,7 +3868,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                 and kills and kills > 0 and message_link):
             try:
                 from cogs.leaderboards import _map_kills_ranking as _mkr_hs
-                _mk_rows_hs = _mkr_hs(f"{selected_map} - {faction}", await _db.get_all_submissions())
+                _mk_rows_hs = _mkr_hs(f"{selected_map} - {faction}", await _db.get_board_submissions())
                 _map_kills_hs = any((_r[2] or '').strip() == (message_link or '').strip()
                                     for _r in _mk_rows_hs)
             except Exception as _mkhe:
@@ -4055,7 +4056,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                     try:
                         from cogs.leaderboards import _map_kills_ranking as _mkr
                         _mk_board = f"{selected_map} - {faction}"
-                        _mk_rows = _mkr(_mk_board, await _db.get_all_submissions())
+                        _mk_rows = _mkr(_mk_board, await _db.get_board_submissions())
                         if (_mk_rows and (_mk_rows[0][2] or '').strip() == (message_link or '').strip()
                                 and _mk_board not in new_firsts):
                             from cogs.personality import _linkify_reply as _lky_mk
@@ -4217,7 +4218,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                 try:
                     from cogs.leaderboards import _map_kills_ranking as _mkr_blurb
                     _mk_name = f"{selected_map} - {faction}"
-                    _mk_rows = _mkr_blurb(_mk_name, await _db.get_all_submissions())
+                    _mk_rows = _mkr_blurb(_mk_name, await _db.get_board_submissions())
                     _mk_pos = next((i + 1 for i, _r in enumerate(_mk_rows)
                                     if (_r[2] or '').strip() == (message_link or '').strip()), None)
                     if _mk_pos is not None:
@@ -4935,7 +4936,7 @@ async def _refresh_blurb_by_link(guild, bot_user, message_link: str) -> dict:
             from cogs.leaderboards import (_map_kills_ranking as _mkr,
                                            _get_lb_records as _glr, _board_jump_path as _bjp)
             _mk_name = f"{_map} - {_fac}"
-            _rows = _mkr(_mk_name, await _db.get_all_submissions())
+            _rows = _mkr(_mk_name, await _db.get_board_submissions())
             _pos = next((i + 1 for i, _r in enumerate(_rows)
                          if (_r[2] or '').strip() == _link), None)
             if _pos is not None:

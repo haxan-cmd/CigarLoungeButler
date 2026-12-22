@@ -199,12 +199,41 @@ async def run_healthcheck():
                                  "Warlord": _cfg.TITLE_EMOJIS.get("Warlord", "")}}
         except Exception:
             _emoji = {}
-        body = json.dumps({"fields": fields, "rows": data, "player_marks": _pmarks,
+        # Saved board sets from /reset_boards, for the switcher on the Boards tabs.
+        _sets = []
+        try:
+            from utils.db import list_board_archives
+            _sets = [n for n, _ in await list_board_archives()]
+        except Exception as _ye:
+            print(f"[LAB] board archives failed: {_ye}")
+        body = json.dumps({"fields": fields, "rows": data, "player_marks": _pmarks, "board_sets": _sets,
                            "stat_labels": {k: v[1] for k, v in _SE.STAT_EXTRACTORS.items()},
                            "boards": _scrub_ids(_boards), "emoji": _emoji},
                           default=str, ensure_ascii=False)
         _lab_data_cache["body"], _lab_data_cache["ts"] = body, now
         return web.Response(text=body, content_type="application/json")
+
+    async def board_set_data(request):
+        # One saved board set (?set=2026), or every set merged (?set=all-time). Same shape
+        # as "boards" in /lab/data, which carries the current boards.
+        name = (request.query.get("set") or "").strip()
+        try:
+            from utils.db import get_board_archive, list_board_archives
+            known = {n.lower(): (n, at) for n, at in await list_board_archives()}
+            saved = None
+            if name.lower() == "all-time" and known:
+                from cogs.leaderboards import build_alltime_boards_payload
+                boards = await build_alltime_boards_payload()
+            elif name.lower() in known:
+                real, at = known[name.lower()]
+                boards, saved = json.loads(await get_board_archive(real)), at.strftime("%Y-%m-%d")
+            else:
+                return web.Response(status=404, text="no such boards")
+        except RuntimeError:
+            return web.Response(status=503, text="database unavailable")
+        return web.Response(text=json.dumps({"saved": saved, "boards": _scrub_ids(boards)},
+                                            default=str, ensure_ascii=False),
+                            content_type="application/json")
 
     _hof_cache = {"body": None, "ts": 0.0}
 
@@ -930,7 +959,8 @@ async def run_healthcheck():
             return task
 
         async def wrapped(request):
-            key = f"{handler.__name__}|{(request.query.get('p') or '').strip().lower()}"
+            _arg = request.query.get('p') or request.query.get('set') or ''
+            key = f"{handler.__name__}|{_arg.strip().lower()}"
             hit = _swr_store.get(key)
             if hit:
                 age = _t.monotonic() - hit[2]
@@ -979,6 +1009,7 @@ async def run_healthcheck():
     app.router.add_get("/export/submissions", export_submissions)
     app.router.add_get("/lab", lab_page)
     app.router.add_get("/lab/data", _lab_swr)
+    app.router.add_get("/lab/boards", _swr(board_set_data, 60))
     app.router.add_get("/hof", hof_page)
     app.router.add_get("/hof/data", _hof_swr)
     app.router.add_get("/lab/card", card_data)

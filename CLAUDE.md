@@ -29,6 +29,7 @@ titles, and a sardonic AI personality. Hosted on Railway, auto-deploys from
 | `utils/roster.py` | Pure ROSTER-based rivalry engine — the accurate successor. Every scoreboard lists everyone in the lobby; the vision parser now keeps those NAMES per side. Matches them to registered players (`normalize_name` + OCR-confusable-fold + fuzzy, unregistered = anonymous), then derives nemesis (enemy side) / ally (team side) / `head_to_head` / pair awards from ground-truth membership — one screenshot, no time window, and a rival shows up even if they never submit. Unit-tested. |
 | `utils/rivalry_service.py` | Async orchestration: prefers `utils.roster` when ANY submission has a stored roster (`has_roster_coverage`), else falls back to `utils.rivalries`. Fetches submissions + rosters + name→id map, runs the pure engines off the event loop. All rivalry callers (wrapped, statscape, `/versus`, Butler, superlatives) go through here — do NOT call the pure engines directly. |
 | `utils/profile.py` | Pure aggregations for the web player profile (`GET /lab/profile?p=`): career averages, lounge percentiles (canonical `Identity`, min 5 runs), per-weapon usage, per-map records, recent form, activity calendar + streak, chivgamis minted. Resubmit/Unlisted excluded. The async assembly is `registry.build_profile_payload`, which reuses the card's own helpers (`_feats_of_legend_items`, `get_legendary_games_items`, placements, PBs, bounties, titles) so the web profile and Discord card can't drift. No raw discord ids in the payload. Unit-tested. |
+| `utils/board_reset.py` | Pure rules for `/reset_boards`: which boards empty (`resets()`), which runs compete since the last reset, and the merged all-time set. Unit-tested; the whole flow is tested on Postgres in `tests/postgres/test_reset_boards_db.py`. |
 | `utils/wrapped.py` | Pure season-recap + superlatives aggregation (`/wrapped`, `/superlatives`). Unit-tested. |
 | `utils/validation.py` | Pure impossible-submission guard — rejects contradictory data (e.g. Agatha on Askandir) while passing incomplete data. Unit-tested. |
 | `utils/charts.py` | Themed matplotlib charts, rendered off the event loop via `render_async`: tilt ladder, weapon-lethality charge, `/explore` breakdown and trend lines, macro season graphs. |
@@ -222,6 +223,12 @@ Sheets era). Cogs index into them positionally. Key maps:
   last built copy at once and a rebuild runs behind them; `_warm_web` pre-builds the main
   four after boot. Browsers keep `/assets/*?v=N` for a week, so BUMP `v` when you edit
   `motion.css`, `motion.js` or `nav.css`.
+- `/reset_boards` (about once a year) moves weapon / map / Kills / Score rows from
+  `leaderboard_data` to `leaderboard_archive` and saves the web payload in `board_archives`.
+  So: rank the CURRENT placement boards from `db.get_board_submissions()` (runs since the last
+  reset), never `get_all_submissions()`, or old runs refill them. Career numbers (marks, PBs)
+  read live + archived rows (`registry._career_board_rows` / `db.get_career_board_rows`).
+  Feat boards never reset.
 - Title holders (Grand Marshal / Weapons Master / Campaign Master) and board counts come
   ONLY from `favourites.calculate_butler_stats`. The card and `/playerstats` once re-derived
   them with their own rules and showed the titles on the wrong player.
