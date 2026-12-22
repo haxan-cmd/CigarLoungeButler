@@ -5,6 +5,7 @@ import json
 import traceback
 import os
 import signal
+import sys
 import aiohttp
 from aiohttp import web
 import discord
@@ -1175,11 +1176,16 @@ async def on_app_command_error(
 async def _graceful_shutdown():
     _shared.set_shutting_down()
     print("[SHUTDOWN] SIGTERM received — draining active submissions...")
+    # Also wait for the detached work behind each run (boards, bounty credit). Only helps
+    # if Railway allows it: RAILWAY_DEPLOYMENT_DRAINING_SECONDS must be above the 30s here.
+    _subs = sys.modules.get('cogs.submissions')
+    def _left():
+        return _shared.active_submissions() + len(getattr(_subs, '_bg_task_refs', ()))
     for _ in range(60):
-        if _shared.active_submissions() == 0:
+        if _left() == 0:
             break
         await asyncio.sleep(0.5)
-    print(f"[SHUTDOWN] Drained ({_shared.active_submissions()} remaining). Closing bot.")
+    print(f"[SHUTDOWN] Drained ({_left()} remaining). Closing bot.")
     await bot.close()
 
 

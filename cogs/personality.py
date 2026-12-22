@@ -1905,42 +1905,6 @@ class PersonalityCog(commands.Cog):
     async def _before_events_flush(self):
         await self.bot.wait_until_ready()
 
-    async def _startup_bounty_reconcile(self):
-        """Heal any bounty credit whose background task was killed by a mid-flight
-        deploy. On boot, look at players who submitted in the last ~20 minutes (the
-        only ones who could have been interrupted) and TOP UP their bounty progress to
-        match their submissions. reconcile_bounty_progress is top-up-only and fires no
-        side effects, so re-running it over already-correct players is a no-op. Runs
-        once per process."""
-        if getattr(self, '_startup_reconcile_done', False):
-            return
-        self._startup_reconcile_done = True
-        try:
-            await self.bot.wait_until_ready()
-            await asyncio.sleep(10)  # let the db pool + cogs settle first
-            from cogs.bounty import get_active_bounty, reconcile_bounty_progress
-            bounty = await get_active_bounty()
-            if not bounty:
-                return
-            guild = self.bot.get_guild(GUILD_ID)
-            recent = await _db.get_recent_submitter_ids(20)
-            healed = 0
-            for did, nm in (recent or []):
-                try:
-                    if await reconcile_bounty_progress(guild, bounty, did, nm):
-                        healed += 1
-                except Exception as _re:
-                    print(f"[RECONCILE] {did}: {_re}")
-            print(f"[RECONCILE] startup checked {len(recent or [])} recent submitter(s), healed {healed}")
-            if healed:
-                try:
-                    from utils.helpers import record_event
-                    record_event('reconcile', f'startup healed bounty progress for {healed} player(s)')
-                except Exception:
-                    pass
-        except Exception as e:
-            print(f"[RECONCILE] startup error: {e}")
-
     async def _startup_board_reconcile(self):
         """Heal board placement a mid-flight deploy interrupted. On boot, look at the
         boards the last ~20 minutes of submissions should touch and rebuild ONLY those,
@@ -1950,8 +1914,9 @@ class PersonalityCog(commands.Cog):
             weapon/map/kills board from submissions with a keep-higher merge, so legacy
             entries survive and an already-correct board is skipped, never lowered.
           * reseed_feat_boards_for_run() adds only MISSING feat rows, keyed by the run's
-            message link, so it can't duplicate. Runs once per process, under the board
-            lock so it serialises with live submissions."""
+            message link, so it can't duplicate. Runs once per process, taking the board
+            lock in short turns: holding it throughout left runs submitted right after a
+            deploy waiting past their 120s cap, which cost them their bounty credit."""
         if getattr(self, '_startup_board_reconcile_done', False):
             return
         self._startup_board_reconcile_done = True
@@ -1964,7 +1929,7 @@ class PersonalityCog(commands.Cog):
             recent = await _db.get_recent_submissions(20)
             if not recent:
                 return
-            from cogs.leaderboards import (rebuild_score_boards, reseed_feat_boards_for_run,
+            from cogs.leaderboards import (rebuild_boards_locked, reseed_feat_boards_for_run,
                                            _board_lock)
             touched = set()
             for r in recent:
@@ -1979,18 +1944,18 @@ class PersonalityCog(commands.Cog):
                 if mp and fac and mp.lower() != 'none':
                     touched.add(f"{mp} - {fac}")
             healed_feats = []
-            async with _board_lock():
-                if touched:
-                    try:
-                        summary = await rebuild_score_boards(guild, board_names=list(touched))
-                        print(f"[RECONCILE] boards: rebuilt {summary.get('boards',0)}, "
-                              f"added {summary.get('added',0)}, updated {summary.get('updated',0)}")
-                    except Exception as _be:
-                        print(f"[RECONCILE] board rebuild error: {_be}")
-                for r in recent:
-                    if len(r) < 13:
-                        continue
-                    try:
+            if touched:
+                try:
+                    summary = await rebuild_boards_locked(guild, board_names=list(touched))
+                    print(f"[RECONCILE] boards: rebuilt {summary.get('boards',0)}, "
+                          f"added {summary.get('added',0)}, updated {summary.get('updated',0)}")
+                except Exception as _be:
+                    print(f"[RECONCILE] board rebuild error: {_be}")
+            for r in recent:
+                if len(r) < 13:
+                    continue
+                try:
+                    async with _board_lock():
                         added = await reseed_feat_boards_for_run(
                             guild, (r[1] or '').strip(), (r[2] or '').strip(),
                             (r[12] or '').strip(),
@@ -1998,10 +1963,10 @@ class PersonalityCog(commands.Cog):
                             (r[3] or '').strip(), r[11] or '',
                             second_place_td=(int(r[22]) if len(r) > 22 and str(r[22]).strip() not in ('', 'None') else None),
                             vip=(str(r[10]).strip().lower() == 'yes' if len(r) > 10 else False))
-                        if added:
-                            healed_feats.extend(added)
-                    except Exception as _fe:
-                        print(f"[RECONCILE] feat reseed error: {_fe}")
+                    if added:
+                        healed_feats.extend(added)
+                except Exception as _fe:
+                    print(f"[RECONCILE] feat reseed error: {_fe}")
             if healed_feats:
                 print(f"[RECONCILE] feat boards re-seeded: {healed_feats}")
                 try:
@@ -2046,11 +2011,9 @@ class PersonalityCog(commands.Cog):
             self.traffic_digest.start()
         if not self.run_of_the_day.is_running():
             self.run_of_the_day.start()
-        # Heal anything a mid-flight deploy interrupted (bounty credit + board
-        # placement). Both are top-up/additive only with no side effects. Detached so
-        # they never block the ready path; each runs once.
-        if not getattr(self, '_startup_reconcile_done', False):
-            asyncio.create_task(self._startup_bounty_reconcile())
+        # Heal board placement a mid-flight deploy interrupted (additive only). Detached so
+        # it never blocks the ready path; runs once. Bounty credit heals itself on a loop:
+        # BountyCog._credit_heal.
         if not getattr(self, '_startup_board_reconcile_done', False):
             asyncio.create_task(self._startup_board_reconcile())
         # Fire nerve center immediately on startup so it always posts on deploy

@@ -3744,6 +3744,15 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
         # makes it a local — initialize it up front so the butler hooks below can
         # read it without an UnboundLocalError (regression from backgrounding).
         is_new_player = False
+        # Bounty credit starts now, on its own, instead of after the board work: waiting
+        # on a busy board lock used to burn the 120s cap before the credit was given.
+        _bounty_task = None
+        if not is_ranged and "Resubmit" not in feats:
+            _bounty_task = asyncio.create_task(asyncio.wait_for(update_bounty(
+                interaction.guild, selected_weapon,
+                interaction.user.display_name, interaction.user.id, takedowns), timeout=90))
+            _bg_task_refs.add(_bounty_task)
+            _bounty_task.add_done_callback(_bg_task_refs.discard)
         # weapon_hs — only if score qualifies for the weapon leaderboard (not VIP, not ranged)
         # and beats the player's own existing score on that board
         if not vip and not is_ranged:
@@ -3943,12 +3952,9 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
         # re-uploaded run shouldn't advance the current monthly bounty or trigger
         # its completion bonus; resubmits still count for all-time boards + card).
         bounty_line = ""  # convenience hyperlink to the player's bounty post, if hit
-        if not is_ranged and "Resubmit" not in feats:
+        if _bounty_task is not None:
             try:
-                bounty_hit = await update_bounty(
-                    interaction.guild, selected_weapon,
-                    interaction.user.display_name, interaction.user.id, takedowns
-                )
+                bounty_hit = await _bounty_task
                 print(f"[BOUNTY] bounty_hit={bounty_hit} weapon={selected_weapon} takedowns={takedowns}")
                 if bounty_hit:
                     # Check if this run completed the bounty

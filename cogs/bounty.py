@@ -21,6 +21,13 @@ BULLETIN_BOARD_CATEGORY_ID = config.BULLETIN_BOARD_CATEGORY_ID
 LEDGER_CATEGORY_ID         = config.LEDGER_CATEGORY_ID
 
 
+# Bounty state is read, changed and written back whole (one JSON blob per player, one for
+# the bounty), so two writers at once lose each other's update. Everything that changes
+# progress or completions holds this. NOT re-entrant: the `_..._unlocked` functions and
+# finalize_bounty_completion expect the caller to hold it already.
+_BOUNTY_LOCK = asyncio.Lock()
+
+
 async def get_active_bounty():
     """Return the active bounty as a dict, or None."""
     rows = await _db.get_all_bounties()
@@ -477,8 +484,11 @@ async def _bounty_window_start(bounty):
     return start
 
 
-async def count_player_weapon_runs(bounty, player_id):
+async def count_player_weapon_runs(bounty, player_id, settled_before=None):
     """{matched_weapon_key: qualifying_run_count} for a player's history.
+
+    settled_before (naive UTC) leaves out runs newer than that moment: they may still be
+    waiting for their normal credit, and counting them here would credit them twice.
 
     A run counts toward regular bounty weapon progress when it is on a bounty
     weapon, 100+ TD, and not a Resubmit. VIP DOES count here (weapon progress
@@ -503,6 +513,10 @@ async def count_player_weapon_runs(bounty, player_id):
         if start is not None:
             ts = _parse_ts(r[0])
             if ts is None or ts < start:
+                continue
+        if settled_before is not None:
+            ts = _parse_ts(r[0])
+            if ts is not None and ts > settled_before:
                 continue
         mk = keys.get((r[3] or '').strip().lower())
         if not mk:
@@ -635,10 +649,59 @@ async def _try_award_bonus(guild, bounty, weapon, takedowns, player_name, player
 
 
 async def reconcile_bounty_progress(guild, bounty, player_id, player_name=None):
+    """Locked top-up of one player, on a fresh read of the bounty. See the unlocked body."""
+    async with _BOUNTY_LOCK:
+        fresh = await get_active_bounty()
+        if not fresh or fresh['id'] != bounty['id']:
+            return False
+        return await _reconcile_bounty_progress_unlocked(guild, fresh, player_id, player_name)
+
+
+# A run younger than this may still be on its way through the normal credit path.
+HEAL_SETTLE_MINUTES = 3
+
+
+async def heal_missed_credits(guild, minutes):
+    """Give every player who submitted in the last `minutes` any bounty credit their saved
+    runs earned but never received (restart or timeout mid-submission), including the
+    completion if that finishes the bounty. Top-up only. Returns the names healed."""
+    if not guild or not await get_active_bounty():
+        return []
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=HEAL_SETTLE_MINUTES)
+    healed = []
+
+    async def _one(did, name):
+        async with _BOUNTY_LOCK:
+            bounty = await get_active_bounty()
+            if not bounty:
+                return False
+            changed = await _reconcile_bounty_progress_unlocked(
+                guild, bounty, did, name, settled_before=cutoff, make_card=True)
+            # Checked even when nothing changed: the cut may have come after the progress
+            # was saved but before the completion was. No-ops unless newly finished.
+            done = await finalize_bounty_completion(guild, bounty, name, did)
+            return bool(changed or done)
+
+    for did, name in await _db.get_recent_submitter_ids(minutes):
+        try:
+            # Bounded, so one stalled Discord call can't hold the bounty lock for good.
+            if await asyncio.wait_for(_one(did, name), timeout=60):
+                healed.append(name or did)
+        except Exception as e:
+            print(f"[RECONCILE] bounty heal failed for {name or did}: {e!r}")
+    if healed:
+        bounty = await get_active_bounty()
+        if bounty:
+            await refresh_bounty_boards(guild, bounty)
+    return healed
+
+
+async def _reconcile_bounty_progress_unlocked(guild, bounty, player_id, player_name=None,
+                                              settled_before=None, make_card=False):
     """Idempotently TOP UP one player's stored bounty progress to match ground truth
-    (their own submissions), with NO side effects. Built for the startup reconcile so a
-    submission whose background bounty-credit was killed by a mid-flight deploy is
-    healed on the next boot — the run row is already in the DB (it is written before
+    (their own submissions), with NO side effects. Built for heal_missed_credits, so a
+    submission whose background bounty-credit was cut off by a deploy or a timeout is
+    healed within minutes — the run row is already in the DB (it is written before
     the blurb posts), only the derived credit was lost.
 
     Safety contract — this function must never make things worse:
@@ -650,10 +713,9 @@ async def reconcile_bounty_progress(guild, bounty, player_id, player_name=None):
         be driven down.
       * NO completions, GP awards, role grants, pings, reactions, bonus commits, or
         community-board edits. It re-renders only THIS player's own forum card, in place,
-        and only if that card already exists — it never creates a new thread.
+        and only if that card already exists, unless make_card is set.
       * Completed players are skipped entirely; their progress is final.
-    Completion ceremony (GP + ping) is deliberately left to the player's next real
-    submission or a mod: the reconcile fixes DATA, it does not spend GP or ping a channel.
+    The completion ceremony (GP + ping) is the caller's job: heal_missed_credits runs it.
 
     Returns True if it changed anything, else False.
     """
@@ -664,7 +726,7 @@ async def reconcile_bounty_progress(guild, bounty, player_id, player_name=None):
         return False
 
     try:
-        recount = await count_player_weapon_runs(bounty, pid)
+        recount = await count_player_weapon_runs(bounty, pid, settled_before)
     except Exception as _ce:
         print(f"[RECONCILE] weapon recount failed for {pid}: {_ce}")
         return False
@@ -711,6 +773,17 @@ async def reconcile_bounty_progress(guild, bounty, player_id, player_name=None):
     await save_player_bounty_progress(bounty['title'], pid, name, forum_post_id, progress)
     await save_bounty_state(bounty['id'], weapons, bounty['special_done'], bounty['completions'])
 
+    # The lost credit may have been the player's first, so they have no card yet.
+    if make_card and not forum_post_id and any(k in weapons for k in progress):
+        try:
+            fch = guild.get_channel(bounty.get('forum_channel_id') or BOUNTY_FORUM_CHANNEL_ID)
+            if fch and isinstance(fch, discord.ForumChannel):
+                thread, _ = await fch.create_thread(name=name or pid, content=bounty['theme_emoji'])
+                await save_player_bounty_progress(bounty['title'], pid, name, thread.id, progress)
+                await thread.send(build_player_bounty_card(bounty, progress))
+        except Exception as _fe:
+            print(f"[RECONCILE] forum card create failed for {pid}: {_fe}")
+
     # Re-render only THIS player's forum card, in place, and only if it already exists.
     if forum_post_id:
         try:
@@ -729,6 +802,11 @@ async def reconcile_bounty_progress(guild, bounty, player_id, player_name=None):
 
 
 async def correct_player_bounty_overcount(guild, player_id, player_name=None):
+    async with _BOUNTY_LOCK:
+        return await _correct_player_bounty_overcount_unlocked(guild, player_id, player_name)
+
+
+async def _correct_player_bounty_overcount_unlocked(guild, player_id, player_name=None):
     """After an EDIT, lower any stored bounty weapon/special progress that now EXCEEDS the
     player's true qualifying-run count. The edit path's update_bounty top-up handles the
     UPWARD case (a weapon that gained a run); this is its mirror for the DOWNWARD case — a
@@ -861,6 +939,12 @@ async def _refresh_special_progress(guild, bounty, player_id, player_name=None):
 
 
 async def update_bounty(guild, weapon, player_name, player_id, takedowns):
+    """Credit one run toward the active bounty. Returns True if the weapon matched."""
+    async with _BOUNTY_LOCK:
+        return await _update_bounty_unlocked(guild, weapon, player_name, player_id, takedowns)
+
+
+async def _update_bounty_unlocked(guild, weapon, player_name, player_id, takedowns):
     """Called from finalise_submission. Updates bounty progress if weapon qualifies. Returns True if weapon matched.
 
     VIP runs DO count toward regular bounty weapon progress (a bounty is about
@@ -1099,9 +1183,37 @@ class BountyCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self._grace_sweep.start()
+        self._first_heal_done = False
+        self._credit_heal.start()
 
     def cog_unload(self):
         self._grace_sweep.cancel()
+        self._credit_heal.cancel()
+
+    @tasks.loop(minutes=5)
+    async def _credit_heal(self):
+        """Hand out bounty credit that a restart or timeout cut off. The first pass after a
+        boot looks back two days, later ones two hours."""
+        try:
+            from cogs.submissions import _bg_task_refs
+            if _bg_task_refs:
+                return          # a run is being credited right now; next pass will do
+            guild = self.bot.get_guild(config.GUILD_ID)
+            if not guild:
+                return
+            healed = await heal_missed_credits(guild, 120 if self._first_heal_done else 2880)
+            self._first_heal_done = True
+            if healed:
+                print(f"[RECONCILE] bounty credit restored: {', '.join(healed)}")
+                from utils.helpers import record_event
+                record_event('reconcile', f"restored missed bounty credit: {', '.join(healed)}"[:300])
+        except Exception as e:
+            print(f"[RECONCILE] bounty heal error: {e!r}")
+
+    @_credit_heal.before_loop
+    async def _before_credit_heal(self):
+        await self.bot.wait_until_ready()
+        await asyncio.sleep(10)     # let the pool and the other cogs settle
 
     @tasks.loop(minutes=30)
     async def _grace_sweep(self):
@@ -1735,7 +1847,10 @@ class BountyCog(commands.Cog):
             return
 
         await interaction.response.defer(ephemeral=True)
+        async with _BOUNTY_LOCK:
+            await self._bounty_credit_unlocked(interaction, member, weapon, amount)
 
+    async def _bounty_credit_unlocked(self, interaction, member, weapon, amount):
         bounty = await get_active_bounty()
         if not bounty:
             await interaction.followup.send("No bounty is running.", ephemeral=True)

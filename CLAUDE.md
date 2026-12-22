@@ -58,24 +58,24 @@ titles, and a sardonic AI personality. Hosted on Railway, auto-deploys from
 ## Startup reconcile (self-heal after an interrupted deploy)
 
 The DB insert (`log_submission`) happens BEFORE the blurb posts, and the derived
-work (bounty credit, board placement) runs AFTER it in a detached `_bg_tasks`. So a
-deploy/restart that lands mid-submission leaves the run ROW saved but its derived
-credit half-done. On every boot, `personality.on_ready` fires two one-shot,
-detached reconcilers (guarded by `_startup_reconcile_done` / `_startup_board_reconcile_done`)
-that heal exactly that window over the last ~20 minutes of submissions:
+work (bounty credit, board placement) runs AFTER it in detached tasks. A restart, or the
+120s cap on `_bg_tasks`, can leave the run ROW saved but its credit missing. Two healers:
 
-- `bounty.reconcile_bounty_progress(guild, bounty, did, name)` — TOP-UP ONLY. Recounts
-  weapon + special progress from submissions (`count_player_weapon_runs`) and raises the
-  stored value to match; it never lowers a count, so a transient empty read changes
-  nothing. Bumps the community participation counter by only the applied delta. Fires NO
-  side effects (no completions, GP, roles, pings, reactions, bonus, or community-board
-  edits); re-renders only that player's own forum card, in place, and only if it exists.
-  Skips already-completed players. Completion ceremony is deliberately left to the
-  player's next run or a mod.
-- `_startup_board_reconcile` — reruns the interaction-free, additive `rebuild_score_boards`
+- `BountyCog._credit_heal` (every 5 min) calls `bounty.heal_missed_credits`: first pass after
+  boot looks back 48h, later ones 2h. TOP-UP ONLY to the recount from submissions, then runs
+  `finalize_bounty_completion`, so a healed player gets the completion, GP and ping. It ignores
+  runs under `HEAL_SETTLE_MINUTES` old and skips a pass while `_bg_task_refs` is non-empty, or
+  a run still being credited would count twice. A mod's negative `/bounty_credit` on a real
+  recent run is topped back up: use `/remove_submission` instead.
+- All bounty writers hold `_BOUNTY_LOCK` (not re-entrant; `_..._unlocked` = caller holds it).
+- `update_bounty` starts at the TOP of `_bg_tasks` as its own task. Don't move it behind the
+  board work: waiting on `_BOARD_LOCK` is what used to eat the cap and lose the credit.
+- `_graceful_shutdown` waits up to 30s for `_bg_task_refs`. Railway kills at 0s by default,
+  so `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` must be set (45) for that to work.
+- `_startup_board_reconcile` — one-shot on boot, last ~20 minutes: reruns the additive `rebuild_boards_locked`
   (the `/rebuild_boards` engine, keep-higher merge so legacy entries survive and correct
   boards are skipped) on ONLY the boards recent runs touched, then `reseed_feat_boards_for_run`
-  (dedup by message link) for the unlimited feat boards. Held under `_board_lock()`. Covers
+  (dedup by message link) for the unlimited feat boards. Takes `_board_lock()` in short turns, never for the whole job. Covers
   weapon / map / weapon-kills + 100 Kills / 200 Takedowns / Triple / Flawless. Does NOT
   cover the niche boards (Score, TUFF, Hybrid, Pacifist, Mallet, Knife, Healing) — a
   resubmit or manual `/rebuild_boards` still heals those.
