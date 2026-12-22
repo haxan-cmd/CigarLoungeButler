@@ -345,6 +345,24 @@ async def run_healthcheck():
         _profile_cache[p.lower()] = (body, now)
         return web.Response(text=body, content_type="application/json")
 
+    async def player_page(request):
+        # Public web player profile: /player/<name>. The page fetches /lab/profile itself;
+        # the server only stamps the (escaped) name into the title / link-preview tags so
+        # a pasted link previews as "<name> — Cigar Lounge" in Discord.
+        import html as _html
+        from urllib.parse import quote as _q
+        name = (request.match_info.get("name") or "").strip()[:64]
+        try:
+            _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "player.html")
+            with open(_p, encoding="utf-8") as f:
+                page = f.read()
+        except Exception:
+            return web.Response(status=500, text="player page missing")
+        page = (page.replace("__PNAME__", _html.escape(name or "Player"))
+                    .replace("__PURL__", _html.escape(_q(name))))
+        return web.Response(text=page, content_type="text/html",
+                            headers={"Cache-Control": "no-cache, must-revalidate"})
+
     async def hof_page(request):
         # Public Hall of Fame page. No token — it's a showcase of season champions.
         try:
@@ -795,6 +813,7 @@ async def run_healthcheck():
     app.router.add_get("/hof/data", hof_data)
     app.router.add_get("/lab/card", card_data)
     app.router.add_get("/lab/profile", profile_data)
+    app.router.add_get("/player/{name}", player_page)
     app.router.add_get("/chivgami", chivgami_page)
     app.router.add_get("/chivgami/data", chivgami_data)
     app.router.add_get("/chivgami/line", chivgami_line_data)

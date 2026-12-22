@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__PNAME__ — Cigar Lounge</title>
+<meta name="description" content="__PNAME__'s profile in the Cigar Lounge Chivalry 2 community: ranks, weapon mastery, feats and records.">
+<meta name="theme-color" content="#22242a">
+<meta property="og:type" content="profile">
+<meta property="og:site_name" content="The Cigar Lounge">
+<meta property="og:title" content="__PNAME__ — Cigar Lounge">
+<meta property="og:description" content="Ranks, weapon mastery, feats and records.">
+<meta property="og:url" content="https://thecigarlounge.app/player/__PURL__">
+<meta property="og:image" content="https://thecigarlounge.app/assets/lounge_banner.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="/assets/loungestaticcircle.png">
+<style>
+:root{
+  --bg:#22242a;--panel:#2b2d34;--panel2:#31343c;--ink:#f2f3f5;--mut:#8b8f9a;
+  --gold:#e0a84c;--blue:#5b8dd9;--teal:#4fb3a1;--grid:#34373f;--silver:#b8bec9;--bronze:#c08a5a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Poppins',system-ui,-apple-system,sans-serif;font-size:14px}
+a{color:var(--gold)}
+.clnav{display:flex;align-items:center;gap:4px;max-width:1080px;margin:0 auto;padding:12px 20px 10px;flex-wrap:wrap;
+  position:sticky;top:0;z-index:50;background:#22242aef;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-bottom:1px solid var(--grid)}
+.clnav .brand{font-weight:700;font-size:15px;color:var(--gold);margin-right:12px;letter-spacing:.3px}
+.clnav a{color:var(--mut);text-decoration:none;font-size:13px;padding:7px 14px;border-radius:9px;font-weight:600;transition:background .14s,color .14s}
+.clnav a:hover{color:var(--ink)}
+.clnav a.joinbtn{margin-left:auto;background:var(--gold);color:#241c08;font-weight:700}
+.wrap{max-width:1080px;margin:0 auto;padding:22px 20px 70px}
+.card{background:var(--panel);border:1px solid var(--grid);border-radius:14px;padding:18px 20px;margin-bottom:14px}
+.sechead{font-size:13px;color:var(--mut);margin:0 0 12px;letter-spacing:.4px;text-transform:uppercase;font-weight:600;display:flex;justify-content:space-between;align-items:baseline}
+.sechead small{text-transform:none;letter-spacing:0;font-weight:400}
+.ce{width:20px;height:20px;vertical-align:-4px;object-fit:contain}
+.ce.lg{width:28px;height:28px}
+/* hero */
+.hero{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.avatar{width:64px;height:64px;border-radius:50%;background:var(--panel2);border:1px solid var(--grid);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--gold);flex:none}
+.hname{font-size:26px;font-weight:700;margin:0;line-height:1.15}
+.hsub{color:var(--mut);font-size:13px;margin:3px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--panel2);border:1px solid var(--grid);color:var(--ink);display:inline-flex;align-items:center;gap:5px;text-decoration:none}
+.chip.gold{border-color:#e0a84c66;color:var(--gold)}
+.hstat{margin-left:auto;text-align:right}
+.hstat .n{font-size:30px;font-weight:700;line-height:1}
+.hstat .l{font-size:11px;color:var(--mut)}
+/* stat strip */
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px 14px}
+.stat .l{font-size:11.5px;color:var(--mut)}
+.stat .v{font-size:22px;font-weight:700;margin:2px 0}
+.stat .p{font-size:11.5px;color:var(--mut)}
+.stat .p.hi{color:var(--teal)}
+/* personal bests */
+.pbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.pb{display:flex;justify-content:space-between;align-items:baseline;padding:8px 10px;border-radius:9px;background:var(--panel2);text-decoration:none;color:var(--ink)}
+.pb .l{font-size:12px;color:var(--mut)}
+.pb .v{font-weight:700}
+a.pb:hover .v{color:var(--gold)}
+/* mastery */
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.wp{display:flex;align-items:center;gap:10px;border:1px solid var(--grid);border-radius:10px;padding:8px 10px;background:var(--panel2)}
+.wp.vir{border-color:#e0a84c88}
+.wp .wn{font-size:13px;font-weight:600}
+.wp .ws{font-size:11px;color:var(--mut)}
+.ring{flex:none}
+/* feats */
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.fb{border:1px solid var(--grid);border-radius:10px;padding:10px 8px;text-align:center;background:var(--panel2)}
+.fb .fe{height:30px;display:flex;align-items:center;justify-content:center;gap:2px}
+.fb .fl{font-size:12px;margin-top:4px;line-height:1.25}
+.fb .fc{font-size:15px;font-weight:700;color:var(--gold)}
+.fb.hh{border-color:#e0a84c88}
+.bar{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden;margin-top:5px}
+.bar>span{display:block;height:100%;background:var(--gold);border-radius:3px}
+.hhrow{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:14px}
+/* boards */
+.boards{display:flex;flex-wrap:wrap;gap:6px}
+.bchip{font-size:12.5px;padding:4px 11px;border-radius:999px;border:1px solid var(--grid);background:var(--panel2);color:var(--ink);text-decoration:none;display:inline-flex;gap:6px;align-items:center}
+.bchip b{font-weight:700}
+.bchip.p1{border-color:#e0a84caa}.bchip.p1 b{color:var(--gold)}
+.bchip.p2 b{color:var(--silver)}.bchip.p3 b{color:var(--bronze)}
+a.bchip:hover{border-color:var(--gold)}
+.more{background:none;border:1px solid var(--grid);color:var(--mut);border-radius:999px;padding:4px 12px;font:inherit;font-size:12px;cursor:pointer}
+.more:hover{color:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:760px){.two{grid-template-columns:1fr}.hstat{margin-left:0;text-align:left}}
+.muted{color:var(--mut);font-size:13px}
+.loading{animation:pulse 1.4s ease-in-out infinite;color:var(--mut)}
+@keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<link rel="stylesheet" href="/assets/motion.css?v=2">
+<script src="/assets/motion.js?v=1" defer></script>
+</head>
+<body>
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof">Hall of Fame</a><a href="/lab">Stats Lab</a><a href="/chivgami">Chivgami</a><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<div class="wrap" id="root"><p class="loading">Loading profile…</p></div>
+<script>
+(function(){
+const root=document.getElementById('root');
+const seg=location.pathname.split('/').filter(Boolean);
+const NAME=decodeURIComponent(seg[seg.length-1]||'');
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function emo(tok,cls){
+  if(!tok) return '';
+  return String(tok).replace(/<(a?):(\w+):(\d+)>/g,function(_,a,nm,id){
+    return '<img class="ce'+(cls?' '+cls:'')+'" src="https://cdn.discordapp.com/emojis/'+id+'.'+(a==='a'?'gif':'png')+'" alt="" title="'+esc(nm)+'" loading="lazy">';
+  });
+}
+function safeUrl(u){u=String(u||'');return /^https:\/\//.test(u)?u:'';}
+function num(v,d){if(v==null)return '–';return (d?Number(v).toFixed(d):Math.round(v)).toLocaleString();}
+function ordinal(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0]);}
+
+function ring(frac,color){
+  const r=15,c=2*Math.PI*r,f=Math.max(0,Math.min(1,frac||0));
+  return '<svg class="ring" width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="'+r+'" fill="none" stroke="#3a3d46" stroke-width="3"/>'+
+    '<circle cx="18" cy="18" r="'+r+'" fill="none" stroke="'+color+'" stroke-width="3" stroke-linecap="round" stroke-dasharray="'+(c*f).toFixed(1)+' '+c.toFixed(1)+'" transform="rotate(-90 18 18)"/></svg>';
+}
+
+function hero(d){
+  const initials=(d.name||'?').split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
+  const sub=[d.archetype,d.damage_style].filter(Boolean).join(' · ');
+  let chips='';
+  (d.titles||[]).forEach(t=>{chips+='<span class="chip gold">'+emo(t.emoji)+esc(t.label)+'</span>';});
+  (d.classes||[]).forEach(c=>{chips+='<span class="chip" title="'+esc(c.name)+' rank">'+emo(c.emoji)+esc(c.name)+' · '+esc(c.rank)+'</span>';});
+  return '<div class="card hero"><div class="avatar">'+esc(initials)+'</div><div style="min-width:0;flex:1">'+
+    '<h1 class="hname">'+esc(d.name)+'</h1>'+
+    '<div class="hsub">'+esc(d.title||'')+(sub?' · '+esc(sub):'')+'</div>'+
+    '<div class="chips">'+chips+'</div></div>'+
+    '<div class="hstat"><div class="n" data-countup>'+num(d.total_submissions)+'</div><div class="l">submissions</div></div></div>';
+}
+
+function strip(d){
+  const c=d.career||{},p=d.percentiles||{};
+  const defs=[['avg_td','Avg takedowns',1,''],['avg_kills','Avg kills',1,''],['kd','K/D',2,''],
+              ['kill_share','Kill share',1,'%'],['warlord','Warlord',1,'%'],['lethality','Lethality',1,'%']];
+  let h='<div class="strip">';
+  defs.forEach(([k,l,dp,suf])=>{
+    if(c[k]==null) return;
+    const pc=p[k];
+    const pt=pc&&pc.top_pct!=null?'<div class="p'+(pc.top_pct<=25?' hi':'')+'" title="'+ordinal(pc.rank)+' of '+pc.of+' players with 5+ runs">top '+pc.top_pct+'%</div>':'<div class="p">&nbsp;</div>';
+    h+='<div class="stat"><div class="l">'+l+'</div><div class="v">'+num(c[k],dp)+suf+'</div>'+pt+'</div>';
+  });
+  return h+'</div>';
+}
+
+function bests(d){
+  const b=d.personal_bests||{};
+  const rows=[['Kills',b.kills,'',b.kills_link],['Takedowns',b.td,'',b.td_link],
+    ['Kill share',b.executioner,'%',b.executioner_link],['Warlord',b.warlord,'%',b.warlord_link],
+    ['Lethality',b.lethality,'%',b.lethality_link],['100-kill games',b.hundos,'','']];
+  let h='';
+  rows.forEach(([l,v,suf,lk])=>{
+    if(!v) return;
+    const u=safeUrl(lk),tag=u?'a':'div';
+    h+='<'+tag+' class="pb"'+(u?' href="'+esc(u)+'" target="_blank" rel="noopener" title="Open the game"':'')+'><span class="l">'+l+'</span><span class="v">'+num(v,suf?0:0)+suf+'</span></'+tag+'>';
+  });
+  if(!h) return '';
+  let note='';
+  if(b.lethality&&b.lethality_weapon&&b.lethality_lounge_avg!=null){
+    note='<div class="muted" style="margin-top:8px">Best lethality on '+esc(b.lethality_weapon)+' · lounge avg '+num(b.lethality_lounge_avg)+'%</div>';
+  }
+  return '<div class="card"><div class="sechead">Personal bests</div><div class="pbs">'+h+'</div>'+note+'</div>';
+}
+
+function mastery(d){
+  const m=d.mastery||{},M=m.threshold||100,V=m.virtuoso||250,ws=m.weapons||[];
+  if(!ws.length) return '';
+  const done=ws.filter(w=>w.status!=='progress').length;
+  const cell=w=>{
+    let frac,label,color;
+    if(w.status==='virtuoso'){frac=1;label='Virtuoso';color='#e0a84c';}
+    else if(w.status==='mastery'){frac=(w.marks-M)/(V-M);label='Mastery · '+(V-w.marks)+' to Virtuoso';color='#e0a84c';}
+    else{frac=w.marks/M;label=w.marks+' / '+M;color='#8b8f9a';}
+    return '<div class="wp'+(w.status==='virtuoso'?' vir':'')+'">'+ring(frac,color)+
+      '<div style="min-width:0"><div class="wn">'+emo(w.emoji)+' '+esc(w.weapon)+'</div><div class="ws">'+label+'</div></div></div>';
+  };
+  const LIM=12;
+  let h='<div class="card"><div class="sechead">Weapon mastery <small>'+done+' mastered</small></div><div class="mgrid" id="mg">';
+  ws.slice(0,LIM).forEach(w=>{h+=cell(w);});
+  h+='</div>';
+  if(ws.length>LIM){
+    h+='<div style="margin-top:10px"><button class="more" id="mgmore">Show all '+ws.length+' weapons</button></div>';
+    setTimeout(()=>{const b=document.getElementById('mgmore');if(b)b.onclick=()=>{document.getElementById('mg').innerHTML=ws.map(cell).join('');b.remove();};},0);
+  }
+  return h+'</div>';
+}
+
+function feats(d){
+  const fs=d.feats||[],hh=d.hundred_handed||{},ops=d.special_ops||[];
+  if(!fs.length&&!ops.length&&!hh.done) return '';
+  let h='<div class="card"><div class="sechead">Feats of legend</div><div class="fgrid">';
+  fs.forEach(f=>{
+    const isHH=f.kind==='hhanded';
+    h+='<div class="fb'+(isHH?' hh':'')+'"><div class="fe">'+emo(f.emoji,'lg')+'</div>'+
+      (isHH?'':'<div class="fc">×'+num(f.count)+'</div>')+'<div class="fl">'+esc(f.label)+'</div></div>';
+  });
+  ops.forEach(o=>{
+    const u=safeUrl(o.link);
+    h+='<div class="fb"><div class="fe">'+emo(o.emoji,'lg')+'</div><div class="fl">'+
+      (u?'<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(o.weapon)+'</a>':esc(o.weapon))+'<br><span class="muted" style="font-size:11px">Special Ops</span></div></div>';
+  });
+  h+='</div>';
+  if(hh.total&&!hh.complete){
+    const pct=Math.round((hh.done||0)/hh.total*100);
+    h+='<div class="hhrow"><span>Hundred-Handed progress</span><span>'+num(hh.done)+' / '+num(hh.total)+'</span></div><div class="bar"><span style="width:'+pct+'%"></span></div>';
+  }
+  return h+'</div>';
+}
+
+function boards(d){
+  const ps=(d.placements||[]).slice().sort((a,b)=>a.place-b.place||((b.lead||0)-(a.lead||0)));
+  if(!ps.length) return '';
+  const firsts=ps.filter(p=>p.place===1).length;
+  const chip=p=>{
+    const u=safeUrl(p.url),cls='bchip'+(p.place<=3?' p'+p.place:''),tag=u?'a':'span';
+    const lead=p.place===1&&p.lead?' title="Leads #2 by '+p.lead+'"':'';
+    return '<'+tag+' class="'+cls+'"'+(u?' href="'+esc(u)+'" target="_blank" rel="noopener"':'')+lead+'><b>#'+p.place+'</b>'+esc(p.board)+'</'+tag+'>';
+  };
+  const LIM=24;
+  let h='<div class="card"><div class="sechead">Boards held <small>'+ps.length+' boards · '+firsts+' at #1</small></div><div class="boards" id="bd">';
+  h+=ps.slice(0,LIM).map(chip).join('')+'</div>';
+  if(ps.length>LIM){
+    h+='<div style="margin-top:10px"><button class="more" id="bdmore">Show all '+ps.length+'</button></div>';
+    setTimeout(()=>{const b=document.getElementById('bdmore');if(b)b.onclick=()=>{document.getElementById('bd').innerHTML=ps.map(chip).join('');b.remove();};},0);
+  }
+  return h+'</div>';
+}
+
+function render(d){
+  document.title=(d.name||NAME)+' — Cigar Lounge';
+  root.innerHTML=hero(d)+strip(d)+bests(d)+mastery(d)+feats(d)+boards(d);
+}
+
+if(!NAME){root.innerHTML='<p class="muted">No player given.</p>';return;}
+fetch('/lab/profile?p='+encodeURIComponent(NAME)).then(r=>{
+  if(r.status===404) throw new Error('nf');
+  if(!r.ok) throw new Error('err');
+  return r.json();
+}).then(render).catch(e=>{
+  root.innerHTML=e.message==='nf'
+    ?'<div class="card"><p>No player called <b>'+esc(NAME)+'</b> in the lounge registry.</p><p class="muted"><a href="/lab">Browse players in the Stats Lab</a></p></div>'
+    :'<div class="card"><p>Couldn\'t load this profile. Try again in a moment.</p></div>';
+});
+})();
+</script>
+</body>
+</html>
