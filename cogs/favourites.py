@@ -1194,10 +1194,22 @@ async def finalize_season(guild, season):
         print(f"[HOF] Failed to post season: {e}")
 
 
+# Submissions refresh the season board from up to _BG_LIMIT concurrent background
+# tasks. Without this lock two of them can both find no board and both post one.
+_FAV_BOARD_LOCK = asyncio.Lock()
+
+
+def _is_season_board(msg, me):
+    """A season board post by this bot (not the /title_guide post, which shares the name)."""
+    title = (msg.embeds[0].title or '') if msg.embeds else ''
+    return msg.author == me and 'Butler Monthly' in title and 'Title Guide' not in title
+
+
 async def refresh_favourites_message(guild, embed):
-    """Post/update the Butler Monthly report in its channel WITH the interactive
-    buttons, and keep it pinned so it stays the anchor post of the channel. Shared
-    by every place that refreshes the report so the buttons/pin can\'t be dropped."""
+    """Post/update the Butler Monthly report (the season board) in its channel and keep
+    it pinned. Shared by every place that refreshes it. Edits the ORIGINAL post, removes
+    duplicate copies of it, and only posts a new one when the lookup succeeded and found
+    none: a failed lookup means "unknown", and posting then is how duplicates appeared."""
     if not BUTLERS_FAVOURITES_CHANNEL_ID:
         return
     ch = guild.get_channel(BUTLERS_FAVOURITES_CHANNEL_ID)
@@ -1206,27 +1218,41 @@ async def refresh_favourites_message(guild, embed):
             ch = await guild.fetch_channel(BUTLERS_FAVOURITES_CHANNEL_ID)
         except Exception:
             return
-    view = None  # buttons removed — report is a clean pinned embed
-    target = None
-    try:
-        async for msg in ch.history(limit=10):
-            if msg.author == guild.me and msg.embeds and 'Butler Monthly' in (msg.embeds[0].title or ''):
-                target = msg
-                break
-    except Exception:
-        pass
-    try:
-        if target:
-            await target.edit(content=None, embed=embed, view=view)
-        else:
-            target = await ch.send(embed=embed, view=view)
+    async with _FAV_BOARD_LOCK:
+        found = {}
         try:
-            if not target.pinned:
-                await target.pin(reason="Butler Monthly report — keep it anchored")
-        except Exception as _pe:
-            print(f"Favourites pin error: {_pe}")
-    except Exception as e:
-        print(f"Favourites refresh error: {e}")
+            # Pins find the board however far up the channel it is.
+            async for msg in ch.pins():
+                if _is_season_board(msg, guild.me):
+                    found[msg.id] = msg
+            async for msg in ch.history(limit=50):
+                if _is_season_board(msg, guild.me):
+                    found[msg.id] = msg
+        except Exception as e:
+            print(f"Favourites lookup error (skipped, retries on next refresh): {e}")
+            return
+        boards = [found[i] for i in sorted(found)]   # ids sort oldest first
+        target = boards[0] if boards else None
+        try:
+            if target:
+                _same = {embed.title, target.embeds[0].title}
+                await target.edit(content=None, embed=embed, view=None)
+                for dup in boards[1:]:
+                    if dup.embeds[0].title in _same:
+                        try:
+                            await dup.delete()
+                            print(f"Favourites: removed duplicate season board {dup.id}")
+                        except Exception as _de:
+                            print(f"Favourites duplicate delete error: {_de}")
+            else:
+                target = await ch.send(embed=embed)
+            try:
+                if not target.pinned:
+                    await target.pin(reason="Butler Monthly report — keep it anchored")
+            except Exception as _pe:
+                print(f"Favourites pin error: {_pe}")
+        except Exception as e:
+            print(f"Favourites refresh error: {e}")
 
 
 # ── Macro graphs (/lounge_graphs) ─────────────────────────────────────────────
