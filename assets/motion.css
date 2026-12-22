@@ -1,0 +1,78 @@
+/* assets/motion.css — shared interaction layer for the Cigar Lounge web pages
+   (home, Hall of Fame, Stats Lab, Chivgami). Linked AFTER each page's inline <style>,
+   so equal-specificity rules here win. Pairs with assets/motion.js (spotlight position,
+   podium classes, count-up). Everything is switched off under prefers-reduced-motion. */
+
+:root{
+  --lm-gold:#e0a84c; --lm-silver:#c3c9d3; --lm-bronze:#c8875a;
+  --lm-ease:cubic-bezier(.2,.7,.2,1);
+}
+
+/* Numbers line up in columns and don't jitter as they change. */
+body{font-variant-numeric:tabular-nums}
+
+/* ── Spotlight: a soft gold glow that follows the cursor across a card ─────────────
+   motion.js sets --mx/--my on the hovered card. background-image only, so each page's
+   own background colour is kept. Hover variants repeat it because some pages reset
+   the background on :hover. */
+.card,.stat,.season,.tcard,.cblock,.about,.panel,.step,
+.card:hover,.stat:hover,.season:hover,.tcard:hover,.cblock:hover,.about:hover,.panel:hover,.step:hover{
+  background-image:radial-gradient(420px circle at var(--mx,-999px) var(--my,-999px),
+                                   rgba(224,168,76,.085),transparent 45%);
+}
+
+/* ── Cards: every card warms its border on hover; SMALL cards also lift ───────────── */
+.card,.stat,.season,.tcard,.cblock,.about,.panel,.step{
+  transition:border-color .22s var(--lm-ease),box-shadow .22s var(--lm-ease),
+             transform .22s var(--lm-ease),background-color .22s var(--lm-ease);
+}
+.card:hover,.stat:hover,.season:hover,.tcard:hover,.cblock:hover,.about:hover,.panel:hover,.step:hover{
+  border-color:rgba(224,168,76,.55);
+  box-shadow:0 8px 28px #0006,0 0 0 1px rgba(224,168,76,.12);
+}
+/* Lift only the small, self-contained cards. Big panels (charts, season blocks, tables)
+   stay put so they don't move while someone is working inside them. */
+.stat:hover,.tcard:hover,.cblock:hover,.step:hover,a.card:hover{transform:translateY(-3px)}
+
+/* ── Ranking rows: tint + gold edge on hover ──────────────────────────────────────── *
+   (.cmp .row is the Stats Lab Compare layout grid, not a ranking row — excluded.)     */
+.row:not(.cmp .row),.rkrow,.brow,.stand li,.ctrow{
+  transition:background-color .16s var(--lm-ease),box-shadow .16s var(--lm-ease);
+  border-radius:6px;
+}
+.row:not(.cmp .row):hover,.rkrow:hover,.brow:hover,.stand li:hover,.ctrow:hover{
+  background-color:rgba(224,168,76,.07);
+  box-shadow:inset 3px 0 0 var(--lm-gold);
+}
+
+/* ── Podium: ranks 1-3 get gold / silver / bronze (classes set by motion.js) ───────── */
+.lm-p1,.lm-p2,.lm-p3{position:relative}
+.lm-p1{background-image:linear-gradient(90deg,rgba(224,168,76,.16),transparent 70%);
+       box-shadow:inset 3px 0 0 var(--lm-gold)}
+.lm-p2{background-image:linear-gradient(90deg,rgba(195,201,211,.11),transparent 70%);
+       box-shadow:inset 3px 0 0 var(--lm-silver)}
+.lm-p3{background-image:linear-gradient(90deg,rgba(200,135,90,.12),transparent 70%);
+       box-shadow:inset 3px 0 0 var(--lm-bronze)}
+/* A slow shimmer sweeps across #1. */
+.lm-p1::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,224,160,.13) 50%,transparent 65%);
+  background-size:250% 100%;animation:lm-shimmer 4.5s ease-in-out infinite;
+}
+@keyframes lm-shimmer{0%{background-position:130% 0}60%,100%{background-position:-30% 0}}
+
+/* ── Smooth page-to-page navigation (Chrome/Edge; other browsers just load normally) ─
+   The gold nav pill morphs to its new position instead of snapping. */
+@view-transition{navigation:auto}
+.clnav a.on{view-transition-name:lm-navpill}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
+::view-transition-group(lm-navpill){animation-duration:.32s;animation-timing-function:var(--lm-ease)}
+
+/* ── Respect people who've asked for less motion ─────────────────────────────────── */
+@media (prefers-reduced-motion:reduce){
+  .card,.stat,.season,.tcard,.cblock,.about,.panel,.step,
+  .row:not(.cmp .row),.rkrow,.brow,.stand li,.ctrow{transition:none}
+  .stat:hover,.tcard:hover,.cblock:hover,.step:hover,a.card:hover{transform:none}
+  .lm-p1::after{animation:none;display:none}
+  @view-transition{navigation:none}
+}
