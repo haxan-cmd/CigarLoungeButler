@@ -5,6 +5,7 @@ Drop-in replacement: same data shapes returned, no SheetCache needed.
 Connection pool is initialised once on bot startup via db_init().
 """
 
+import functools
 import os
 import json
 import asyncpg
@@ -38,6 +39,27 @@ async def db_init():
     await _ensure_schema()
     await _backfill_legacy_ids()
     print("[DB] Postgres pool ready.")
+    await _log_db_latency()
+
+
+async def _log_db_latency():
+    """Print how far away the database is. Every page and command makes many round trips,
+    so a public-proxy DATABASE_URL (or a database in another region) slows everything even
+    though each query is quick. Railway's private host should be about 1-2 ms."""
+    try:
+        from urllib.parse import urlparse
+        host = urlparse(os.environ.get('DATABASE_URL', '')).hostname or ''
+        async with _pool.acquire() as conn:
+            await conn.fetchval("SELECT 1")
+            t0 = _time.monotonic()
+            for _ in range(5):
+                await conn.fetchval("SELECT 1")
+            ms = (_time.monotonic() - t0) / 5 * 1000
+        kind = 'private network' if host.endswith('.internal') else 'NOT the private network'
+        print(f"[DB] round trip {ms:.1f} ms ({kind})"
+              + (" - slow: check DATABASE_URL and region" if ms > 10 else ""))
+    except Exception as e:
+        print(f"[DB] latency check skipped: {e}")
 
 
 async def _backfill_legacy_ids():
@@ -371,7 +393,11 @@ def _cache_get(key: str):
         return entry[1]
     return None
 
-def _cache_set(key: str, data: list):
+def _cache_set(key: str, data: list, ver: int = None):
+    # `ver` = the table's version when the read STARTED. If a write landed while the
+    # query was in flight, this copy may predate it, so don't cache it.
+    if ver is not None and ver != _data_versions.get(key, 0):
+        return
     _cache[key] = (_time.monotonic(), data)
 
 def _as_int(v, default=0):
@@ -394,6 +420,23 @@ def _cache_invalidate(*keys: str):
     for k in keys:
         _cache.pop(k, None)
         _data_versions[k] = _data_versions.get(k, 0) + 1
+
+
+def _invalidates(*keys: str):
+    """Decorator for writers: invalidate again once the write has finished.
+
+    Invalidating only BEFORE the write left a gap: a read landing between the two cached
+    the old rows, and any memo keyed on data_version (titles, Hall of Fame, seasons) then
+    kept that stale answer until the next write. Invalidating on both sides closes it."""
+    def deco(fn):
+        @functools.wraps(fn)
+        async def wrapper(*args, **kwargs):
+            try:
+                return await fn(*args, **kwargs)
+            finally:
+                _cache_invalidate(*keys)
+        return wrapper
+    return deco
 
 
 def data_version(*keys: str) -> int:
@@ -493,11 +536,12 @@ async def get_all_submissions() -> list[list]:
     cached = _cache_get('submissions')
     if cached is not None:
         return cached
+    _ver = _data_versions.get('submissions', 0)
     pool = _pool_check()
     async with pool.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM submissions ORDER BY id")
     data = [_row_to_submission(r) for r in rows]
-    _cache_set('submissions', data)
+    _cache_set('submissions', data, _ver)
     return data
 
 
@@ -790,6 +834,7 @@ async def add_submission(
     return row_id
 
 
+@_invalidates('rosters')
 async def save_submission_roster(submission_id, roster):
     """Persist the parsed lobby roster for a submission. roster: iterable of
     {'name','side','td','k'} ('side' is 'team'=ally / 'enemy'=opponent of the
@@ -830,6 +875,7 @@ async def get_all_rosters() -> dict:
     cached = _cache_get('rosters')
     if cached is not None:
         return cached
+    _ver = _data_versions.get('rosters', 0)
     pool = _pool_check()
     out: dict = {}
     async with pool.acquire() as conn:
@@ -839,7 +885,7 @@ async def get_all_rosters() -> dict:
         out.setdefault(str(r['submission_id']), []).append(
             {'name': r['name'] or '', 'side': r['side'] or '',
              'td': r['takedowns'], 'k': r['kills']})
-    _cache_set('rosters', out)
+    _cache_set('rosters', out, _ver)
     return out
 
 
@@ -1041,6 +1087,14 @@ def _jr_dict(r):
             "discord_id": r.get("discord_id") if hasattr(r, "get") else r["discord_id"],
             "discord_username": r.get("discord_username") if hasattr(r, "get") else r["discord_username"],
             "avatar": r.get("avatar") if hasattr(r, "get") else r["avatar"]}
+
+
+async def has_pending_join_request(discord_id) -> bool:
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        return bool(await conn.fetchval(
+            "SELECT 1 FROM join_requests WHERE discord_id=$1 AND status='pending' LIMIT 1",
+            str(discord_id)))
 
 
 async def get_join_request(req_id: int):
@@ -1376,11 +1430,12 @@ async def get_all_players() -> list[list]:
     cached = _cache_get('players')
     if cached is not None:
         return cached
+    _ver = _data_versions.get('players', 0)
     pool = _pool_check()
     async with pool.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM players ORDER BY player_name")
     data = [_row_to_player(r) for r in rows]
-    _cache_set('players', data)
+    _cache_set('players', data, _ver)
     return data
 
 
@@ -1414,6 +1469,7 @@ async def get_player(discord_id: str) -> list | None:
     return _row_to_player(r) if r else None
 
 
+@_invalidates('players')
 async def upsert_player(discord_id, player_name, forum_thread_id=None,
                          total_marks=0, submission_count=0, last_submission=None,
                          weapon_marks=None, class_marks=None):
@@ -1611,6 +1667,7 @@ async def bump_ign_pending(discord_id: str, name: str) -> int:
         return 2   # fail-open: on error, allow the learn rather than block forever
 
 
+@_invalidates('players')
 async def save_player_ign(discord_id: str, ign: str):
     """Append a new in-game name alias — unless it's really a variant of a name we
     already have. In-game names carry special characters vision reads inconsistently,
@@ -1692,6 +1749,7 @@ async def dedupe_all_aliases(dry_run: bool = True) -> list[dict]:
     return changes
 
 
+@_invalidates('players')
 async def increment_manual_feat_count(discord_id: str, feat: str):
     """Increment a manual feat count by 1 — only if the column is already set (not NULL).
     If NULL, does nothing so auto-detection continues to work for untracked players."""
@@ -1712,6 +1770,7 @@ async def increment_manual_feat_count(discord_id: str, feat: str):
         )
 
 
+@_invalidates('players')
 async def set_manual_feat_count(discord_id: str, feat: str, count: int):
     """Set a manual override count for 100 Kills, 200 Takedowns, or Triple on a player row."""
     _cache_invalidate('players')
@@ -1741,6 +1800,7 @@ async def get_card_featured_boards(discord_id: str) -> list:
     return [b for b in (v or '').split('|') if b.strip()]
 
 
+@_invalidates('players')
 async def set_card_featured_boards(discord_id: str, boards: list):
     """Pin an ordered list of board names to a player's card (pass [] to clear and
     fall back to the auto-ranked top placements)."""
@@ -1752,6 +1812,7 @@ async def set_card_featured_boards(discord_id: str, boards: list):
             '|'.join(boards), str(discord_id))
 
 
+@_invalidates('players')
 async def clear_registry_thread(discord_id: str):
     """Null the stored card-thread id in BOTH tables. Used when a no-marks
     card is skipped/deleted — a stale id here turns every blurb name-link
@@ -1765,6 +1826,7 @@ async def clear_registry_thread(discord_id: str):
             "UPDATE players SET forum_thread_id=NULL WHERE discord_id=$1", str(discord_id))
 
 
+@_invalidates('players')
 async def update_player_thread(discord_id: str, thread_id: str):
     _cache_invalidate('players')
     pool = _pool_check()
@@ -1783,14 +1845,16 @@ async def get_all_leaderboards() -> list[list]:
     cached = _cache_get('leaderboards')
     if cached is not None:
         return cached
+    _ver = _data_versions.get('leaderboards', 0)
     pool = _pool_check()
     async with pool.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM leaderboards ORDER BY id")
     data = [[r['board_name'], r['thread_id'] or '', r['message_ids'] or '', r['board_type'] or ''] for r in rows]
-    _cache_set('leaderboards', data)
+    _cache_set('leaderboards', data, _ver)
     return data
 
 
+@_invalidates('leaderboards')
 async def upsert_leaderboard(board_name, thread_id, message_ids, board_type):
     _cache_invalidate('leaderboards')
     pool = _pool_check()
@@ -1807,6 +1871,7 @@ async def upsert_leaderboard(board_name, thread_id, message_ids, board_type):
             )
 
 
+@_invalidates('leaderboards')
 async def update_leaderboard_messages(board_name: str, message_ids: str):
     _cache_invalidate('leaderboards')
     pool = _pool_check()
@@ -1817,6 +1882,7 @@ async def update_leaderboard_messages(board_name: str, message_ids: str):
         )
 
 
+@_invalidates('leaderboards')
 async def delete_leaderboard(board_name: str):
     """Remove a leaderboard record entirely (used to clear a stray board so the
     generic renderer stops touching it)."""
@@ -1868,6 +1934,7 @@ async def get_all_leaderboard_data() -> list[list]:
     cached = _cache_get('leaderboard_data')
     if cached is not None:
         return cached
+    _ver = _data_versions.get('leaderboard_data', 0)
     pool = _pool_check()
     async with pool.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM leaderboard_data ORDER BY id")
@@ -1876,7 +1943,7 @@ async def get_all_leaderboard_data() -> list[list]:
          str(r['score']) if r['score'] is not None else '', r['message_link'] or '', r['weapon'] or '']
         for r in rows
     ]
-    _cache_set('leaderboard_data', data)
+    _cache_set('leaderboard_data', data, _ver)
     return data
 
 
@@ -1956,6 +2023,7 @@ async def set_legacy_discord_id(player_name: str, discord_id: str) -> int:
         return 0
 
 
+@_invalidates('leaderboard_data')
 async def upsert_leaderboard_entry(board_name, player_name, discord_id, score, message_link, weapon):
     _cache_invalidate('leaderboard_data')
     score = _as_int(score)
@@ -1974,6 +2042,7 @@ async def upsert_leaderboard_entry(board_name, player_name, discord_id, score, m
             """, board_name, player_name, str(discord_id), score, message_link, weapon)
 
 
+@_invalidates('leaderboard_data')
 async def delete_leaderboard_entry(entry_id: int):
     _cache_invalidate('leaderboard_data')
     pool = _pool_check()
@@ -2580,6 +2649,7 @@ async def upsert_index_post(forum_name, channel_id, message_id):
 
 # ── Snapshots ─────────────────────────────────────────────────────────────────
 
+@_invalidates('leaderboard_data')
 async def add_leaderboard_entry(board_name, player_name, discord_id, score, message_link, weapon):
     """Always insert a new row (used for unlimited boards like 100 Kills / 200 Takedowns)."""
     _cache_invalidate('leaderboard_data')
@@ -2592,6 +2662,7 @@ async def add_leaderboard_entry(board_name, player_name, discord_id, score, mess
         """, board_name, player_name, str(discord_id), score, message_link, weapon)
 
 
+@_invalidates('leaderboard_data')
 async def delete_leaderboard_entry_by_board_and_player(board_name: str, discord_id: str):
     """Delete the oldest entry for a player on a board (top-10 pruning)."""
     _cache_invalidate('leaderboard_data')
@@ -2607,6 +2678,7 @@ async def delete_leaderboard_entry_by_board_and_player(board_name: str, discord_
         """, board_name, str(discord_id))
 
 
+@_invalidates('leaderboard_data')
 async def delete_leaderboard_entries_by_board_and_discord(board_name: str, discord_id: str) -> int:
     """Delete a player's rows on one board, matched by discord_id (exact). Returns
     how many were removed. Used by the submission-edit rollback to reliably clear a
@@ -2624,6 +2696,7 @@ async def delete_leaderboard_entries_by_board_and_discord(board_name: str, disco
         return 0
 
 
+@_invalidates('leaderboard_data')
 async def delete_leaderboard_entries_by_board_and_name(board_name: str, player_name: str) -> int:
     """Delete every row on a board whose player_name matches (case-insensitive),
     regardless of discord_id. Returns how many rows were removed. Used by the
@@ -2641,6 +2714,7 @@ async def delete_leaderboard_entries_by_board_and_name(board_name: str, player_n
         return 0
 
 
+@_invalidates('leaderboard_data')
 async def delete_junk_leaderboard_rows() -> int:
     """Delete leaderboard_data rows with a junk board name (missing map/weapon):
     empty, 'None', 'None - X', ' - X', 'X - '. Returns how many rows were removed."""
@@ -2660,6 +2734,7 @@ async def delete_junk_leaderboard_rows() -> int:
         return 0
 
 
+@_invalidates('leaderboard_data')
 async def clear_leaderboard_boards(board_names) -> int:
     """Delete ALL leaderboard_data rows for the given board names. Used by the
     seasonal reset to wipe weapon/map boards while leaving feat boards and
@@ -2678,6 +2753,7 @@ async def clear_leaderboard_boards(board_names) -> int:
         return 0
 
 
+@_invalidates('leaderboard_data')
 async def delete_blank_id_entries_by_name(board_name: str, player_name: str):
     """Delete blank/null-discord_id rows on a board matching a player name
     (case-insensitive). Used to clean stale legacy rows before re-inserting a
@@ -2693,6 +2769,7 @@ async def delete_blank_id_entries_by_name(board_name: str, player_name: str):
         )
 
 
+@_invalidates('leaderboard_data')
 async def delete_lowest_leaderboard_entry(board_name: str):
     """Delete the single lowest-scoring row on a board (tie-break: oldest id).
 
@@ -2714,6 +2791,7 @@ async def delete_lowest_leaderboard_entry(board_name: str):
         """, board_name)
 
 
+@_invalidates('leaderboard_data')
 async def trim_board_to_top(board_name: str, limit: int = 10) -> int:
     """Delete all but the top `limit` rows on a board (highest score first, oldest id on
     ties). A fixed-size top-N board (weapon / map / weapon-kills) is only ever trimmed ONE
@@ -2742,6 +2820,7 @@ async def trim_board_to_top(board_name: str, limit: int = 10) -> int:
         return 0
 
 
+@_invalidates('leaderboard_data')
 async def delete_leaderboard_entry_by_link(board_name: str, message_link: str):
     """Delete one entry on a specific board by message link (for deduplication)."""
     _cache_invalidate('leaderboard_data')
@@ -2754,6 +2833,7 @@ async def delete_leaderboard_entry_by_link(board_name: str, message_link: str):
         )
 
 
+@_invalidates('leaderboard_data')
 async def delete_leaderboard_entries_by_link(message_link: str) -> list[str]:
     """Delete all leaderboard_data rows matching a message_link; return affected board names."""
     _cache_invalidate('leaderboard_data')
@@ -2779,6 +2859,7 @@ async def update_submission_feats_by_link(message_link: str, feats: str):
 
 # ── Players extras ────────────────────────────────────────────────────────────
 
+@_invalidates('players')
 async def update_player_stats(discord_id, total_marks, submission_count, last_submission_str,
                                weapon_marks_str, class_marks_str, forum_thread_id=None):
     """Update stats columns on the players table."""
@@ -3763,6 +3844,7 @@ async def season_init():
         """)
 
 
+@_invalidates('seasons')
 async def start_season(label: str) -> int:
     """Open a new season (defensively closing any still-open one). Returns its id."""
     _cache_invalidate('seasons')
@@ -3795,11 +3877,14 @@ async def merge_alltime_records(board_name, entries) -> None:
             if pn not in best or sc > best[pn][1]:
                 best[pn] = (did or '', sc)
         top = sorted(best.items(), key=lambda kv: -kv[1][1])[:10]
-        await conn.execute("DELETE FROM alltime_records WHERE board_name=$1", board_name)
-        for pn, (did, sc) in top:
-            await conn.execute(
-                "INSERT INTO alltime_records (board_name, player_name, discord_id, score) "
-                "VALUES ($1,$2,$3,$4)", board_name, pn, did or '', sc)
+        # One transaction: a restart between the delete and the inserts would otherwise
+        # wipe this board's all-time records for good (nothing else can rebuild them).
+        async with conn.transaction():
+            await conn.execute("DELETE FROM alltime_records WHERE board_name=$1", board_name)
+            for pn, (did, sc) in top:
+                await conn.execute(
+                    "INSERT INTO alltime_records (board_name, player_name, discord_id, score) "
+                    "VALUES ($1,$2,$3,$4)", board_name, pn, did or '', sc)
 
 
 async def get_alltime_records(board_name):
@@ -3868,6 +3953,7 @@ async def set_season_thread(season_id: int, thread_id: str):
         await conn.execute("UPDATE seasons SET thread_id = $1 WHERE id = $2", str(thread_id), season_id)
 
 
+@_invalidates('seasons')
 async def set_season_start(season_id: int, started_at):
     _cache_invalidate('seasons')
     pool = _pool_check()
@@ -3875,6 +3961,7 @@ async def set_season_start(season_id: int, started_at):
         await conn.execute("UPDATE seasons SET started_at = $1 WHERE id = $2", started_at, season_id)
 
 
+@_invalidates('seasons')
 async def award_season_bonus(season_id: int, player_name: str, points: int, reason: str,
                              discord_id: str = None) -> bool:
     """Idempotent per (season, player, reason) so a resubmission can't farm it.
@@ -3922,6 +4009,7 @@ async def get_season_bonuses(season_id: int) -> dict:
     return {r['name']: int(r['pts']) for r in rows}
 
 
+@_invalidates('seasons')
 async def set_season_feature(season_id: int, slot: str, value: str):
     _cache_invalidate('seasons')
     pool = _pool_check()

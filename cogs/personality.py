@@ -3764,8 +3764,8 @@ class PersonalityCog(commands.Cog):
         the boards that actually changed, so the hot submission path stays fast and mods no
         longer have to run /rebuild_boards by hand to undo drift."""
         try:
-            from cogs.leaderboards import rebuild_score_boards
-            summary = await rebuild_score_boards(guild)
+            from cogs.leaderboards import rebuild_boards_locked
+            summary = await rebuild_boards_locked(guild)
             print(f"[DAILY] board reconcile: {summary}")
         except Exception as e:
             print(f"[DAILY] board reconcile error: {e}")

@@ -1587,7 +1587,8 @@ async def rebuild_score_boards(guild, board_names=None, only_player=None, render
     """
     all_lb_records = await _get_lb_records()
     all_subs = await _db.get_all_submissions()
-    summary = {'boards': 0, 'added': 0, 'updated': 0, 'evicted': 0, 'skipped': 0}
+    summary = {'boards': 0, 'added': 0, 'updated': 0, 'evicted': 0, 'skipped': 0,
+               'changed_boards': []}   # names whose rows changed (or all, with force_render)
     _to_render = []   # (rec, board_name) collected here, rendered in bounded parallel below
 
     for rec in all_lb_records:
@@ -1701,12 +1702,13 @@ async def rebuild_score_boards(guild, board_names=None, only_player=None, render
             summary['evicted'] += 1
 
         summary['boards'] += 1
-        if render:
-            _changed = (summary['added'], summary['updated'], summary['evicted']) != _snap
-            if force_render or _changed:
+        _changed = (summary['added'], summary['updated'], summary['evicted']) != _snap
+        if force_render or _changed:
+            summary['changed_boards'].append(nm)
+            if render:
                 _to_render.append((rec, nm))
-            else:
-                summary['skipped'] += 1
+        else:
+            summary['skipped'] += 1
 
     # Render the changed boards. The DB compute above is sequential; the slow part is the
     # Discord message edits, so fan those out. Boards that SHARE a thread (a weapon's
@@ -1732,6 +1734,29 @@ async def rebuild_score_boards(guild, board_names=None, only_player=None, render
 
         await asyncio.gather(*(_render_group(_g) for _g in _by_thread.values()))
 
+    return summary
+
+
+async def rebuild_boards_locked(guild, board_names=None, force_render=False):
+    """rebuild_score_boards for WHOLE-SERVER rebuilds (daily reconcile, /rebuild_boards).
+
+    The row maths runs under the board lock, so a live submission, edit or removal can't
+    race it. Repainting is slow (Discord rate limits), so the lock is then taken one board
+    at a time: holding it throughout made submissions wait past their 120s limit and lose
+    their board placement and bounty credit. Do NOT call while already holding the lock."""
+    async with _board_lock():
+        summary = await rebuild_score_boards(
+            guild, board_names=board_names, render=False, force_render=force_render)
+    recs = {r['Leaderboard Name']: r for r in await _get_lb_records()}
+    for nm in summary['changed_boards']:
+        rec = recs.get(nm)
+        if not rec:
+            continue
+        async with _board_lock():
+            try:
+                await _render_board(guild, rec, nm)
+            except Exception as e:
+                print(f"[REBUILD] render error for {nm}: {e}")
     return summary
 
 
@@ -4186,8 +4211,7 @@ class LeaderboardsCog(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         board_names = [name] if name else None
         try:
-            async with _board_lock():
-                summary = await rebuild_score_boards(interaction.guild, board_names=board_names, force_render=full)
+            summary = await rebuild_boards_locked(interaction.guild, board_names=board_names, force_render=full)
         except Exception as e:
             # Log the REAL error first — if this ran into a redeploy the interaction/
             # aiohttp session may already be closed, and the edit below would raise a
@@ -5309,18 +5333,22 @@ class LeaderboardsCog(commands.Cog):
             await interaction.response.send_message("That's not for you.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        all_values = await _db.get_all_leaderboard_data()
-        rows = [r for r in all_values if r[0] == name]
         seen = set()
         removed = 0
-        for r in rows:
-            # Use (discord_id, message_link) as unique key — same link = same game
-            key = (r[2], r[4] if len(r) > 4 else '')
-            if key in seen:
-                await _db.delete_leaderboard_entry_by_link(name, r[4] if len(r) > 4 else '')
-                removed += 1
-            else:
-                seen.add(key)
+        async with _board_lock():
+            for r in await _db.get_leaderboard_by_board(name):
+                # Use (discord_id, message_link) as unique key — same link = same game.
+                # Legacy rows have no link, so they can't be told apart from each other:
+                # skip them, or the delete-by-link below would remove another player's row.
+                link = (r[4] or '').strip() if len(r) > 4 else ''
+                if not link:
+                    continue
+                key = (r[2], link)
+                if key in seen:
+                    await _db.delete_leaderboard_entry_by_link(name, r[4])
+                    removed += 1
+                else:
+                    seen.add(key)
         await interaction.edit_original_response(content=f"\u2705 Removed **{removed}** duplicate entries from **{name}**. Run `/refresh` to update the board.")
 
 

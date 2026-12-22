@@ -473,8 +473,19 @@ class AdminCog(commands.Cog):
         gz = gzip.compress(payload)
         stamp = _dt.datetime.now(_dt.timezone.utc).strftime('%Y-%m-%d_%H%M')
         fname = f"clb_backup_{stamp}.json.gz"
+        # A backup that can't post is no backup: say so clearly instead of letting Discord
+        # reject it. A table that failed to dump is just as important to surface.
+        _limit = getattr(guild, 'filesize_limit', 10 * 1024 * 1024)
+        if len(gz) > _limit:
+            raise RuntimeError(f"backup is {len(gz)/1048576:.1f} MB, over this server's "
+                               f"{_limit/1048576:.0f} MB upload limit")
+        _bad = [k for k, v in data.items()
+                if isinstance(v, list) and v and isinstance(v[0], dict) and "__error__" in v[0]]
+        if _bad:
+            from utils.helpers import nerve_alert
+            await nerve_alert(self.bot, "DB backup incomplete", f"tables not dumped: {', '.join(_bad)}")
         await ch.send(
-            f"\U0001f5c4\ufe0f **DB backup** ({reason}) — {len(gz)//1024} KB\n{counts}",
+            (f"\U0001f5c4\ufe0f **DB backup** ({reason}) — {len(gz)//1024} KB\n{counts}")[:1900],
             file=discord.File(io.BytesIO(gz), filename=fname))
         return fname
 
@@ -484,6 +495,10 @@ class AdminCog(commands.Cog):
             await self._run_backup(reason="scheduled")
         except Exception as e:
             print(f"[BACKUP] loop error: {e}")
+            # Loud on purpose: this used to fail silently, so nobody would have known the
+            # backups had stopped until one was needed.
+            from utils.helpers import nerve_alert
+            await nerve_alert(self.bot, "scheduled DB backup FAILED", e)
 
     @db_backup_loop.before_loop
     async def _before_db_backup(self):
@@ -789,7 +804,7 @@ class AdminCog(commands.Cog):
             from cogs.bounty import (get_active_bounty, get_player_bounty_progress,
                                      save_player_bounty_progress, save_bounty_state,
                                      build_player_bounty_card)
-            from cogs.leaderboards import get_leaderboard_entries, format_leaderboard_text, pack_chunks_into_slots, _get_lb_records
+            from cogs.leaderboards import rebuild_score_boards, _render_board, _get_lb_records, _board_lock
             from cogs.registry import create_or_update_registry_card
 
             # 1. find and delete the submission row
@@ -816,40 +831,32 @@ class AdminCog(commands.Cog):
             await _db.delete_submission_by_link(message_link.strip())
             report.append(f"✅ Submissions: row deleted ({player_name}, {weapon}, {map_name})")
 
-            # 2. strip it from LeaderboardData
-            affected_lb_names = await _db.delete_leaderboard_entries_by_link(message_link.strip())
-            report.append(f"✅ LeaderboardData: deleted entries, affected boards: {', '.join(affected_lb_names) or 'none'}")
-
-            # 3. rebuild any leaderboard threads that had this score in them
-            if affected_lb_names:
-                all_lb_rows = await _get_lb_records()
-                rebuilt = []
-                for lb_name in affected_lb_names:
-                    lb_row = next((r for r in all_lb_rows if r['Leaderboard Name'] == lb_name), None)
-                    if not lb_row:
-                        continue
-                    try:
-                        entries = await get_leaderboard_entries(lb_name)
-                        entries = sorted(entries, key=lambda x: x['score'], reverse=True)
-                        overflow = 0
-                        if lb_name in ("100 Kills", "200 Takedowns"):
-                            overflow = max(0, len(entries) - 50)
-                            entries = entries[:50]
-                        chunks = format_leaderboard_text(entries, overflow, show_weapon=(lb_name in ("100 Kills", "200 Takedowns")))
-                        thread_id = int(lb_row['Thread ID'])
-                        message_ids = [int(mid.strip()) for mid in str(lb_row['Message ID']).split(',') if mid.strip()]
-                        thread = guild.get_channel(thread_id) or await guild.fetch_channel(thread_id)
-                        packed = pack_chunks_into_slots(chunks, len(message_ids))
-                        for idx, mid in enumerate(message_ids):
-                            try:
-                                msg = await thread.fetch_message(mid)
-                                await msg.edit(content=packed[idx] if idx < len(packed) else "ᅠ")
-                            except Exception as e:
-                                print(f"Leaderboard msg edit error ({lb_name}): {e}")
-                        rebuilt.append(lb_name)
-                    except Exception as e:
-                        print(f"Leaderboard rebuild error ({lb_name}): {e}")
-                report.append(f"✅ Leaderboards rebuilt: {', '.join(rebuilt) or 'none'}")
+            # 2. Strip its board rows and let the player's next-best run reclaim the slot,
+            # under the board lock so a live submission can't race it. Then repaint through
+            # the normal renderer. (This used to write its own plain-text boards, which the
+            # embed boards never picked up, and it never restored the next-best run.)
+            from utils.parsing import is_vip
+            _faction = sub_data[6].strip() if len(sub_data) > 6 and sub_data[6] else ''
+            _vip = is_vip(sub_data[10]) if len(sub_data) > 10 else False
+            _map_board = f"{map_name} - {_faction}" if map_name and _faction else None
+            _run_boards = {b for b in (None if _vip else weapon,
+                                       None if _vip else f"{weapon} Kills", _map_board) if b}
+            _painted = []
+            async with _board_lock():
+                affected = set(await _db.delete_leaderboard_entries_by_link(message_link.strip()))
+                _refill = affected & _run_boards
+                if _refill:
+                    await rebuild_score_boards(guild, board_names=list(_refill),
+                                               only_player=discord_id or None, render=False)
+                # The map board's Kills / rating sections are computed live from submissions,
+                # so repaint it even when this run held no row on it.
+                _recs = {r['Leaderboard Name']: r for r in await _get_lb_records()}
+                for lb_name in sorted(affected | ({_map_board} if _map_board else set())):
+                    if lb_name in _recs:
+                        await _render_board(guild, _recs[lb_name], lb_name)
+                        _painted.append(lb_name)
+            report.append(f"✅ Boards: removed from {', '.join(sorted(affected)) or 'none'}; "
+                          f"repainted {', '.join(_painted) or 'none'}")
 
             # 4. roll back bounty progress if it counted toward an active bounty
             bounty = await get_active_bounty()
@@ -1151,15 +1158,17 @@ class AdminCog(commands.Cog):
         player="@ mention the player",
         weapon="Weapon name (must match exactly)",
         subclass="Subclass (e.g. Knight, Vanguard) — required for shared weapons",
-        marks="Number of marks to add"
+        marks="Marks to add (positive) or remove (negative, e.g. -1)"
     )
     @app_commands.autocomplete(weapon=_weapon_ac, subclass=_subclass_ac)
     async def award_marks(self, interaction: discord.Interaction, player: discord.Member, weapon: str, subclass: str, marks: int):
         if not is_mod(interaction):
             await interaction.response.send_message("That\'s not for you.", ephemeral=True)
             return
-        if marks < 1:
-            await interaction.response.send_message("Marks must be at least 1.", ephemeral=True)
+        if marks == 0:
+            await interaction.response.send_message(
+                "Marks can't be zero — use a positive number to add or a negative number (e.g. -1) to remove.",
+                ephemeral=True)
             return
 
         # Validate weapon name
@@ -1213,9 +1222,12 @@ class AdminCog(commands.Cog):
         except Exception as e:
             card_status = f"but card refresh failed: {e}"
 
-        plural = 's' if marks != 1 else ''
+        _verb = "Awarded" if marks > 0 else "Removed"
+        _n = abs(marks)
+        plural = 's' if _n != 1 else ''
         await interaction.followup.send(
-            f"\u2705 Awarded **{marks} mark{plural}** on **{weapon}** to **{player.display_name}** {card_status}.",
+            f"\u2705 {_verb} **{_n} mark{plural}** on **{weapon}** ({subclass}) "
+            f"{'to' if marks > 0 else 'from'} **{player.display_name}** {card_status}.",
             ephemeral=True
         )
 

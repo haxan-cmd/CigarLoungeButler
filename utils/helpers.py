@@ -548,6 +548,9 @@ def _salvage_scalars(raw, empty):
     return out
 
 
+_MAX_IMAGE_BYTES = 30 * 1024 * 1024   # a 4K PNG scorecard is ~10-15 MB
+
+
 def vision_parse_scorecard(image_url: str, player_name: str = None, other_names=None,
                            model: str = 'gemini-2.5-flash') -> dict:
     """
@@ -579,7 +582,10 @@ def vision_parse_scorecard(image_url: str, player_name: str = None, other_names=
         try:
             req = urllib.request.Request(image_url, headers={'User-Agent': 'Mozilla/5.0'})
             with urllib.request.urlopen(req, timeout=15) as resp:
-                image_bytes = resp.read()
+                # Bounded: a huge upload would otherwise be read whole into memory.
+                image_bytes = resp.read(_MAX_IMAGE_BYTES + 1)
+                if len(image_bytes) > _MAX_IMAGE_BYTES:
+                    raise ValueError(f"image over {_MAX_IMAGE_BYTES // 1048576} MB")
                 content_type = resp.headers.get('Content-Type', 'image/png').split(';')[0].strip()
             print(f"[VISION] Fetched {len(image_bytes)} bytes, type={content_type}")
         except Exception as fetch_err:

@@ -22,12 +22,13 @@ jobs:
           SHORT_SHA=$(git log -1 --pretty=%h)
           TIMESTAMP=$(date -u +"%Y-%m-%d %H:%M UTC")
 
-          PAYLOAD=$(cat <<EOF
-          {
-            "content": "📝 **Cigar Lounge Butler — Update**\n──────────────────────\n• ${COMMIT_MSG}\n\n\`${SHORT_SHA}\` by The Butler's Manager at ${TIMESTAMP}"
-          }
-          EOF
-          )
+          # jq builds the JSON, so a quote or backslash in a commit message can't break the
+          # post, and allowed_mentions stops one from pinging @everyone.
+          PAYLOAD=$(jq -n --arg msg "$COMMIT_MSG" --arg sha "$SHORT_SHA" --arg ts "$TIMESTAMP" '{
+            content: ("📝 **Cigar Lounge Butler — Update**\n──────────────────────\n• " + $msg
+                      + "\n\n`" + $sha + "` by The Butler\u0027s Manager at " + $ts),
+            allowed_mentions: {parse: []}
+          }')
 
           curl -s -X POST "$DISCORD_WEBHOOK_URL" \
             -H "Content-Type: application/json" \

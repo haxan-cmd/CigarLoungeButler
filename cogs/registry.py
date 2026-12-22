@@ -1616,11 +1616,11 @@ def _split_emoji_label(s):
 _LOUNGE_MEMO = {'ver': None, 'data': None}
 
 
-async def _lounge_context(subs, ident):
+async def _lounge_context(subs, ident, ver):
     """(lounge_results, first_statlines): the whole-lounge scans every profile needs.
-    Identical for every player, so memoised on the data version and run off the loop."""
+    Identical for every player, so memoised on the data version and run off the loop.
+    `ver` must be read BEFORE `subs` was fetched, or stale rows could be kept as current."""
     from utils import profile as _prof
-    ver = _db.data_version('submissions', 'players')
     if _LOUNGE_MEMO['data'] is None or _LOUNGE_MEMO['ver'] != ver:
         data = await asyncio.to_thread(
             lambda: (_prof.lounge_results(subs, ident), _prof.first_statlines(subs)))
@@ -1640,6 +1640,7 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
     from utils.ranks import HH_PRIMARIES, HH_TOTAL
     cd = cached_data or {}
     did = str(discord_id or '')
+    _ver = cd.get('version', _db.data_version('submissions', 'players'))
     subs = cd.get('submissions') or await _db.get_all_submissions()
     players = cd.get('players') or await _db.get_all_players()
     n2i = cd.get('name_to_id') or await _db.get_name_to_id_map()
@@ -1745,7 +1746,7 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
         _titles = []
 
     rows = _prof.own_rows(subs, key, ident)
-    _results, _firsts = await _lounge_context(subs, ident)
+    _results, _firsts = await _lounge_context(subs, ident, _ver)
     # Rivalries are deliberately NOT built here: the roster engine fuzzy-matches every
     # stored lobby roster and is far too slow for the main profile request. They'll be
     # served by a separate, lazily-fetched endpoint in the second pass.

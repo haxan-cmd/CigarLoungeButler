@@ -25,4 +25,16 @@ jobs:
         run: pip install pytest python-dotenv
 
       - name: Run pure-logic test suite
-        run: pytest -q --ignore=tests/integration --ignore=tests/postgres
+        run: python -m pytest -q --ignore=tests/integration --ignore=tests/postgres
+
+  # The cog-level tests (marks, titles, boards, card titles). These cover the bugs that
+  # actually shipped, but the job above skips them because it has no discord/asyncpg.
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest python-dotenv discord.py==2.7.1 asyncpg
+      - run: python -m pytest -q tests/integration

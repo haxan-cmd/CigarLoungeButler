@@ -113,9 +113,10 @@ Sheets era). Cogs index into them positionally. Key maps:
   map vs kills, which count toward titles, score units). NEVER re-type a feat-board
   set inline — a stale copy is exactly how the Score board nearly got wiped on season
   reset and inflated the Weapons Master title. Route new checks through `utils/boards`.
-- A weapon's Highest-Kills companion board (`"{Weapon} Kills"`) does NOT count as a
-  separate weapon board for the titles (Weapons Master / Grand Marshal) — one board
-  per weapon. `is_kills_board()` gates this everywhere (board, card, playerstats, butler).
+- A weapon's Highest-Kills companion board (`"{Weapon} Kills"`) DOES count as its own
+  weapon board for the titles (policy change; Weapons Master now needs 18 boards, Grand
+  Marshal 30). MAP kills boards and archer Kills boards still don't. The rule lives in
+  `favourites._calculate_butler_stats_uncached` and is locked by `test_titles_integration`.
 - Archer/ranged weapons (Bow, War Bow, Crossbow, Siege Crossbow, Javelin, Throwing Axe)
   are excluded BY POLICY from the melee titles (Weapons Master / Grand Marshal) —
   `utils.boards.is_archer_weapon()` (derived from `REGISTRY_CLASS_MAP['Archer']`), gated
@@ -167,6 +168,12 @@ Sheets era). Cogs index into them positionally. Key maps:
   are shared references, treat them as read-only.
 - `_BOARD_LOCK` (submissions.py) serialises all board read-modify-writes.
   Any new code that mutates `leaderboard_data` and re-renders should hold it.
+  Whole-server rebuilds go through `leaderboards.rebuild_boards_locked`, which takes it
+  per board while repainting: holding it for minutes made waiting submissions time out.
+- New DB writers on a cached table: decorate with `@_invalidates('table')` (db.py) so the
+  cache and `data_version` are bumped AFTER the write too, not just before it.
+- Backups: `tools/restore_backup.py <file>` checks one; `--into <url>` restores it into a
+  new, empty database.
 - All DDL lives in `_ensure_schema`/`_ensure_indexes` (db.py), run once at
   startup. Never put ALTER/CREATE in per-call functions.
 - Command sync happens once, on the first `on_ready` (guild-scoped).

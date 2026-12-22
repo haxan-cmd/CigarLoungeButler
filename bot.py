@@ -308,6 +308,8 @@ async def run_healthcheck():
             from utils.db import (get_name_to_id_map, get_all_players, get_all_submissions,
                                    get_all_leaderboard_data, get_all_bounty_players, get_all_bounties)
             from cogs.registry import build_profile_payload
+            from utils.db import data_version
+            _ver = data_version('submissions', 'players')   # before the reads, so it can't be newer
             n2i = await get_name_to_id_map()
             did = n2i.get(p.lower(), "")
             name = p
@@ -325,6 +327,7 @@ async def run_healthcheck():
             if p.lower() not in known:
                 return web.Response(status=404, text="no such player")
             cached = {
+                'version': _ver,
                 'players': player_rows,
                 'name_to_id': n2i,
                 'submissions': await get_all_submissions(),
@@ -598,7 +601,8 @@ async def run_healthcheck():
         url = ("https://discord.com/oauth2/authorize?response_type=code&scope=identify"
                f"&client_id={cid}&redirect_uri={_q(redir, safe='')}&state={state}")
         resp = web.HTTPFound(url)
-        resp.set_cookie("oauth_state", state, max_age=600, httponly=True, samesite="Lax")
+        resp.set_cookie("oauth_state", state, max_age=600, httponly=True, samesite="Lax",
+                        secure=redir.startswith("https://"))
         raise resp
 
     async def join_callback(request):
@@ -640,7 +644,8 @@ async def run_healthcheck():
             "ts": _now}
         resp = web.HTTPFound("/join")
         resp.del_cookie("oauth_state")
-        resp.set_cookie("join_sid", sid, max_age=3600, httponly=True, samesite="Lax")
+        resp.set_cookie("join_sid", sid, max_age=3600, httponly=True, samesite="Lax",
+                        secure=redir.startswith("https://"))
         raise resp
 
     async def join_me(request):
@@ -682,7 +687,11 @@ async def run_healthcheck():
             did, uname, avatar = s["did"], s["uname"], s.get("avatar")
         token = _secrets.token_urlsafe(16)
         try:
-            from utils.db import create_join_request
+            from utils.db import create_join_request, has_pending_join_request
+            # One open request per Discord account, so nobody can flood the mod channel.
+            if did and await has_pending_join_request(did):
+                return web.json_response(
+                    {"error": "You already have a request waiting. A mod will get to it soon."}, status=409)
             req_id = await create_join_request(token, ign, note,
                                                discord_id=did, discord_username=uname, avatar=avatar)
         except RuntimeError:
@@ -712,7 +721,7 @@ async def run_healthcheck():
             req = await get_join_request(rid)
         except Exception:
             return web.json_response({"error": "unavailable"}, status=503)
-        if not req or req["token"] != tok:
+        if not req or not hmac.compare_digest(str(req["token"]).encode(), tok.encode()):
             return web.json_response({"status": "unknown"}, status=404)
         out = {"status": req["status"]}
         if req["status"] == "accepted" and req.get("invite_url"):
