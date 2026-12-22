@@ -34,6 +34,7 @@ titles, and a sardonic AI personality. Hosted on Railway, auto-deploys from
 | `utils/validation.py` | Pure impossible-submission guard — rejects contradictory data (e.g. Agatha on Askandir) while passing incomplete data. Unit-tested. |
 | `utils/charts.py` | Themed matplotlib charts, rendered off the event loop via `render_async`: tilt ladder, weapon-lethality charge, `/explore` breakdown and trend lines, macro season graphs. |
 | `cogs/submissions.py` | The submission pipeline: on_message trigger, vision, confirm UI views, finalise worker, reactions/blurb (incl. the lethality percentile and lobby-difficulty marker), background updates. Also the edit flow and the isolated Peasant Run flow. |
+| `cogs/recovery.py` | Restart-proofing for submissions: buttons that outlive a restart, prompts for scorecards posted while down, and the repair loop for half-finished runs. |
 | `cogs/leaderboards.py` | Board rendering/updating, ledger entrance, forum indexes, monthly/all-time boards, ratings, the Peasant board, the **Score** board (highest match points, one row/player, top-50, `/setup_score_board`), `/top`, `/refresh*`, `/rebuild_boards`, `/remove_board_score`. Imports `_FEAT_BOARD_NAMES` from `utils/boards`. |
 | `cogs/registry.py` | Registry cards (per-player forum threads), mark calculation (incl. difficulty valor + High Score + Score marks), `/playerstats`, `/refreshcard`, `/versus` (head-to-head), `/next` (goal nudge), legacy imports. |
 | `cogs/bounty.py` | Monthly bounty: progress tracking, forum cards, completion, `/bounty_*` commands. |
@@ -59,8 +60,19 @@ titles, and a sardonic AI personality. Hosted on Railway, auto-deploys from
 
 The DB insert (`log_submission`) happens BEFORE the blurb posts, and the derived
 work (bounty credit, board placement) runs AFTER it in detached tasks. A restart, or the
-120s cap on `_bg_tasks`, can leave the run ROW saved but its credit missing. Two healers:
+120s cap on `_bg_tasks`, can leave the run ROW saved but its credit missing. The healers:
 
+- `submissions.finished` is FALSE from the insert until boards, card and post are done (set in
+  `_bg_tasks` once everything belonging to THAT run is finished; also FALSE while an edit runs).
+  `RecoveryCog._repair_loop` (every 2 min) finishes any run left FALSE for 4+ minutes by
+  running it through `_apply_edit` with `ev.repair = True`. If you add a per-run step to
+  `_bg_tasks`, put it before the `set_submission_finished` call and make `_apply_edit_inner`
+  redo it. `_inflight_rows` keeps repair off runs this process is still working on.
+- Submit / Dismiss / Edit buttons have fixed custom_ids (`run:*`). The live view answers while
+  it exists; after a restart `recovery.RunButtons` rebuilds the state. Don't change the ids.
+- During a deploy the old and new copies are BOTH connected and both get every event. Once
+  shutting down, the old one drops new messages and commands (`ButlerBot.dispatch`).
+- `index_posts['submit_watermark']` = last scorecard prompted; on_ready prompts newer ones.
 - `BountyCog._credit_heal` (every 5 min) calls `bounty.heal_missed_credits`: first pass after
   boot looks back 48h, later ones 2h. TOP-UP ONLY to the recount from submissions, then runs
   `finalize_bounty_completion`, so a healed player gets the completion, GP and ping. It ignores
@@ -80,7 +92,7 @@ work (bounty credit, board placement) runs AFTER it in detached tasks. A restart
   cover the niche boards (Score, TUFF, Hybrid, Pacifist, Mallet, Knife, Healing) — a
   resubmit or manual `/rebuild_boards` still heals those.
 
-Both are top-up/additive only and idempotent: re-running over already-correct data is a
+All are idempotent: re-running over already-correct data is a
 no-op, so they can never overwrite or double-count. Real heals log a `reconcile` event
 (visible in `/logs`) and print `[RECONCILE] ...` lines. Recent-row fetches:
 `db.get_recent_submitter_ids` / `db.get_recent_submissions`.

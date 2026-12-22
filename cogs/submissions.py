@@ -31,7 +31,7 @@ from utils.helpers import (
     detect_weapon_milestones, build_milestone_message,
     nerve_log_submission, nerve_log_error, nerve_log_milestone,
     submission_state, butler_quip, vision_parse_scorecard, vision_parse_scorecard_smart,
-    submission_start, submission_end, swallow,
+    submission_start, submission_end, swallow, is_shutting_down,
 )
 from utils.parsing import md_safe
 
@@ -303,6 +303,17 @@ async def log_submission(discord_name, discord_id, weapon, cls, map_name, factio
     return row_id, None
 
 
+async def _log_submission_retry(*args, **kwargs):
+    """One retry, so a database blip doesn't cost the player their run. Safe to repeat:
+    log_submission skips an identical run it already saved."""
+    try:
+        return await log_submission(*args, **kwargs)
+    except Exception as e:
+        print(f"[FINALISE] save failed, retrying once: {e!r}")
+        await asyncio.sleep(1.5)
+        return await log_submission(*args, **kwargs)
+
+
 def _roster_from_vision(vd):
     """Roster entries [{'name','side','td','k'}] from a parsed vision dict. The
     names align with the per-side stat arrays the parser already returns; side is
@@ -453,10 +464,21 @@ class SubmitView(discord.ui.View):
         self.stop()
 
 
-    @discord.ui.button(label='Submit Run', style=discord.ButtonStyle.green, emoji='⚔️')
+    # The fixed custom_ids let cogs/recovery.py answer these buttons after a restart.
+    @discord.ui.button(label='Submit Run', style=discord.ButtonStyle.green, emoji='⚔️', custom_id='run:submit')
     async def submit_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.original_message.author.id:
             await interaction.response.send_message("I'm afraid I can only take instruction from the one who posted this engagement, sir.", ephemeral=True)
+            return
+        if is_shutting_down():
+            # The new copy of the bot also gets this click and takes it if it is up. Only
+            # speak up if nobody has answered; a read started here could be cut off.
+            await asyncio.sleep(1.5)
+            try:
+                await interaction.response.send_message(
+                    "I'm restarting. Press **Submit Run** again in about 20 seconds.", ephemeral=True)
+            except discord.HTTPException:
+                pass
             return
         # Prevent double-processing if user clicks twice or Discord replays the interaction
         msg_id = self.original_message.id
@@ -500,8 +522,14 @@ class SubmitView(discord.ui.View):
             return
 
         # Has image — defer so vision API has time to run
-        await interaction.response.defer(ephemeral=True)
-        _reading_msg = await interaction.followup.send("📋 Reading your scorecard...", ephemeral=True, wait=True)
+        try:
+            await interaction.response.defer(ephemeral=True)
+            _reading_msg = await interaction.followup.send("📋 Reading your scorecard...", ephemeral=True, wait=True)
+        except BaseException:
+            # Without this the click stays "already processing" and holds up a restart.
+            _active_vision.discard(msg_id)
+            submission_end()
+            raise
 
         parsed = None
         try:
@@ -726,7 +754,7 @@ class SubmitView(discord.ui.View):
             _active_vision.discard(msg_id)
             submission_end()
 
-    @discord.ui.button(label='Dismiss', style=discord.ButtonStyle.grey, emoji='✖️')
+    @discord.ui.button(label='Dismiss', style=discord.ButtonStyle.grey, emoji='✖️', custom_id='run:dismiss')
     async def dismiss_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.original_message.author.id:
             await interaction.response.send_message("I'm afraid I can only take instruction from the one who posted this engagement, sir.", ephemeral=True)
@@ -1864,8 +1892,7 @@ class EditSubmissionView(discord.ui.View):
                  weapon, cls, map_name, faction, takedowns, kills, deaths, vip, feats, message_link,
                  second_place_td=None, score=None, best_teammate_kill=None):
         # 24h edit window (was 5 min, which was far too short to catch a mis-picked
-        # class/weapon). The button still dies on a bot restart — a persistent view is
-        # the full fix if this stays a pain point.
+        # class/weapon). After a restart cogs/recovery.py rebuilds this view from the DB.
         super().__init__(timeout=86400)
         self.original_message = original_message
         self.author = author
@@ -1892,7 +1919,7 @@ class EditSubmissionView(discord.ui.View):
             pass
         self.stop()
 
-    @discord.ui.button(label='✏️ Edit', style=discord.ButtonStyle.grey)
+    @discord.ui.button(label='✏️ Edit', style=discord.ButtonStyle.grey, custom_id='run:edit')
     async def edit_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.author.id:
             await interaction.response.send_message("Only the person who submitted can edit this.", ephemeral=True)
@@ -2174,7 +2201,35 @@ class EditWeaponSelect(discord.ui.Select):
 
 
 async def _apply_edit(interaction, ev):
-    """Write the updated submission back to the DB and update the summary message."""
+    """Apply an edit, marking the run unfinished while it runs: an edit clears the run's
+    board rows before re-adding them, so a restart halfway through must be picked up."""
+    try:
+        await interaction.response.defer(ephemeral=True)
+    except Exception:
+        pass
+    row, task = ev.submission_row, asyncio.current_task()
+    _bg_task_refs.add(task)          # a restart waits for this
+    _inflight_rows.add(row)
+    try:
+        if row:
+            try:
+                await _db.set_submission_finished(row, False)
+            except Exception as e:
+                print(f"[EDIT] could not mark unfinished: {e!r}")
+        await _apply_edit_inner(interaction, ev)
+        if row:
+            await _db.set_submission_finished(row, True)
+    finally:
+        _bg_task_refs.discard(task)
+        _inflight_rows.discard(row)
+
+
+async def _apply_edit_inner(interaction, ev):
+    """Write the updated submission back to the DB and update the summary message.
+
+    Also the repair engine for a run whose processing was cut off (ev.repair, set by
+    cogs/recovery.py): same rebuild, but nothing about the run itself has changed."""
+    _repair = getattr(ev, 'repair', False)
     # Ack immediately — the board propagation below can take several seconds, which
     # blows past Discord's 3s interaction window and makes the edit show "error".
     try:
@@ -2213,7 +2268,7 @@ async def _apply_edit(interaction, ev):
         _old_f = ev.feats if isinstance(ev.feats, list) else \
             [f.strip() for f in str(ev.feats or '').split(',') if f.strip() and f.strip() != 'None']
         # 'Brutal' is a lobby constant (banner totals), not stat-derived — survives edits
-        _KEEP = {'Resubmit', 'Unlisted', 'High Score', 'Brutal', 'Outmatched', 'Uphill'}
+        _KEEP = {'Resubmit', 'Unlisted', 'High Score', 'Score', 'Brutal', 'Outmatched', 'Uphill'}
         _nf = [f for f in _old_f if f in _KEEP]
         _was_triple = 'Triple' in _old_f
         _sc = ev.score if isinstance(ev.score, int) else None
@@ -2289,7 +2344,9 @@ async def _apply_edit(interaction, ev):
             # (guarding on ev.vip skipped exactly that case). Idempotent — a no-op when
             # there's no entry, so it's safe for a run that was already VIP.
             _old_kills = f"{_old_weapon} Kills" if _old_weapon else None
-            for _ob in (_old_weapon, _old_kills, _old_map_board):
+            # A repair changes no weapon or map, and clearing the player's row there would
+            # make any run look like a new High Score.
+            for _ob in (() if _repair else (_old_weapon, _old_kills, _old_map_board)):
                 if _ob:
                     try:
                         await _db.delete_leaderboard_entries_by_board_and_discord(_ob, str(ev.author.id))
@@ -2339,6 +2396,24 @@ async def _apply_edit(interaction, ev):
             await nerve_alert(interaction.client, "edit: board propagation", e)
         except Exception:
             pass
+
+    if _repair:
+        # The High Score / Score marks are written after the boards, so they were lost too.
+        try:
+            _mapb = f"{ev.map_name} - {ev.faction}"
+            _hs = any(lb in (ev.weapon, f"{ev.weapon} Kills", _mapb) for lb, _ in _edit_placements)
+            if not _hs and ev.kills and not str(ev.cls or '').startswith("Marksman"):
+                from cogs.leaderboards import _map_kills_ranking
+                _hs = any((_r[2] or '').strip() == ev.message_link
+                          for _r in _map_kills_ranking(_mapb, await _db.get_board_submissions()))
+            _add = [t for t, ok in (("High Score", _hs),
+                                    ("Score", any(lb == "Score" for lb, _ in _edit_placements)))
+                    if ok and t not in ev.feats]
+            if _add:
+                ev.feats = ev.feats + _add
+                await _db.update_submission_feats(ev.submission_row, ", ".join(ev.feats))
+        except Exception as _rhe:
+            print(f"[REPAIR] high score check failed: {_rhe!r}")
 
     # Reconcile the scorecard's reactions with the EDITED stats. They only ever
     # fired at submit time, so a corrected run kept the old stats' reactions and
@@ -2452,6 +2527,8 @@ async def _apply_edit(interaction, ev):
         f"│ {ev.takedowns} TD / {ev.kills} K / {ev.deaths} D\n"
         f"│ VIP: {'Yes' if ev.vip else 'No'}"
     )
+    for _hl in getattr(ev, 'keep_header', ()):
+        new_summary += f"\n{_hl}"
     # Rebuild the stats block (it used to vanish on every edit): Kill Share and
     # Warlord recomputed from the re-derived team total, Lethality from the new
     # stats, and the lobby tilt line carried over verbatim from the old blurb
@@ -2494,6 +2571,8 @@ async def _apply_edit(interaction, ev):
         _tl = re.search(r'\*((?:🍼|🟢|🟡|🟠|🔴)[^*\n]*lobby[^*\n]*)\*', _cur_desc or '')
         if _tl:
             _stat_lines.append(_tl.group(1))
+        elif getattr(ev, 'lobby_line', None):
+            _stat_lines.append(ev.lobby_line)
     except Exception as _e_sb:
         print(f"[EDIT] stats block rebuild error: {_e_sb}")
     if _stat_lines:
@@ -2553,6 +2632,10 @@ async def _apply_edit(interaction, ev):
                     f"(https://discord.com/channels/{_edit_guild_id}/{_efp})"
                     f"{_eprog}"
                 )
+                try:
+                    await ev.original_message.add_reaction(_eemoji)
+                except Exception:
+                    pass
         # Downward correction — runs whenever a bounty is active, even if the NEW weapon
         # doesn't qualify (a run edited from a bounty weapon to a non-bounty one, or below
         # the TD floor, must still drop the OLD weapon's phantom hit). Fetches its own
@@ -2651,12 +2734,15 @@ async def _apply_edit(interaction, ev):
         except Exception as _mke2:
             print(f"[EDIT] map-kills line error: {_mke2}")
 
+    if getattr(ev, 'keep_trailer', None):
+        new_summary += "\n\n" + "\n".join(ev.keep_trailer)
+
     # Keep the SAME edit view attached so the Edit button stays live — users can
     # correct more than one field, one per click (previously view=None killed it
     # after a single edit, so map-then-nothing-else was all you got).
     _blurb_ok = True
     try:
-        await _blurb_edit(ev._message, new_summary, edited=True, view=ev)
+        await _blurb_edit(ev._message, new_summary, edited=not _repair, view=ev)
     except Exception as _be:
         _blurb_ok = False
         print(f"[EDIT] blurb refresh failed: {_be}")
@@ -2675,6 +2761,30 @@ async def _apply_edit(interaction, ev):
         pass
 
 
+async def _recover_failed_submit(interaction, original_message):
+    """Finalising broke or timed out. Tell the player which of two things is true: the run
+    is saved and will finish itself, or it isn't and here is a working button."""
+    link = (f"https://discord.com/channels/{original_message.guild.id}/"
+            f"{original_message.channel.id}/{original_message.id}")
+    try:
+        saved = await _db.get_submission_by_link(link)
+    except Exception:
+        saved = None
+    try:
+        if saved:
+            text = ("Your run is saved, but I got held up on the rest. The post, boards and "
+                    "bounty will catch up within about 10 minutes. No need to resubmit.")
+        else:
+            view = SubmitView(original_message)
+            view.prompt_msg = await original_message.reply(
+                "\U0001f4cb That run didn't save. Click below to submit it again.",
+                mention_author=False, view=view)
+            text = "Something went wrong and the run didn't save. Press **Submit Run** again."
+        await interaction.followup.send(text, ephemeral=True)
+    except Exception as e:
+        print(f"[FINALISE] recovery notice failed: {e!r}")
+
+
 async def _submission_worker(guild_id):
     """Drain the submission queue for a guild, one at a time."""
     queue = get_submission_queue(guild_id)
@@ -2689,13 +2799,7 @@ async def _submission_worker(guild_id):
             )
         except asyncio.TimeoutError:
             print(f"Submission worker timeout for guild {guild_id}")
-            try:
-                await interaction.followup.send(
-                    "The submission took too long and was dropped. Try again.",
-                    ephemeral=True
-                )
-            except Exception:
-                pass
+            await _recover_failed_submit(interaction, item[1])
         except Exception as e:
             print(f"Submission worker error: {e}")
             try:
@@ -2703,6 +2807,7 @@ async def _submission_worker(guild_id):
                 await nerve_alert(interaction.client, "submission worker", e)
             except Exception:
                 pass
+            await _recover_failed_submit(interaction, item[1])
         finally:
             _queued_msgs.discard(item[1].id)
             queue.task_done()
@@ -3551,8 +3656,10 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
 
     # Log to Postgres first so we get the row id
     submission_row = None
+    dup_weapon = None
+    _save_error = None
     try:
-        log_result = await log_submission(
+        log_result = await _log_submission_retry(
             interaction.user.display_name,
             interaction.user.id,
             selected_weapon,
@@ -3609,7 +3716,11 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
         # (subclass+weapon combos, same rule as the HH board).
     except Exception as e:
         is_new_player = False
-        print(f"Sheet logging error: {e}")
+        print(f"Submission save error: {e!r}")
+        _save_error = e
+    if submission_row is None and _save_error is not None:
+        # Used to fall through to the duplicate path and vanish without a word.
+        raise RuntimeError(f"run was not saved: {_save_error!r}")
 
     # Dedup: if this was a duplicate run, only re-check bounty if the weapon was
     # actually corrected from the original attempt (e.g. they picked the wrong
@@ -3744,6 +3855,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
         # makes it a local — initialize it up front so the butler hooks below can
         # read it without an UnboundLocalError (regression from backgrounding).
         is_new_player = False
+        _incomplete = False   # a core step failed: leave the run for cogs/recovery.py
         # Bounty credit starts now, on its own, instead of after the board work: waiting
         # on a busy board lock used to burn the 120s cap before the credit was given.
         _bounty_task = None
@@ -3810,6 +3922,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                         best_teammate_kill=_best_teammate_kill,
                     )
             except Exception as e:
+                _incomplete = True
                 # This except once hid a NameError that silently broke ALL board
                 # updates for every submission (2026-07-22). Board failures must
                 # be LOUD — surface to the nerve centre, not just stdout.
@@ -3997,7 +4110,8 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                             print(f"[BOUNTY] link build error: {_blerr}")
             except Exception as e:
                 import traceback
-                print(f"Bounty update error: {e}")
+                _incomplete = True
+                print(f"Bounty update error: {e!r}")
                 traceback.print_exc()
 
         # Last reaction is decided by here: send them all as one burst.
@@ -4451,6 +4565,14 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
             print(f"[LOBBYMATE] blurb update error: {_lme}")
         await blurb_commit()
 
+        # Everything that belongs to THIS run is done. What follows is shared (indexes,
+        # season board) and gets redone by the next run anyway.
+        if submission_row and not _incomplete:
+            try:
+                await _db.set_submission_finished(submission_row, True)
+            except Exception as e:
+                print(f"[BG] could not mark finished: {e!r}")
+
         # Update bounty cards index. Each bounty has its OWN ledger forum (stored on
         # the bounty row); the static BOUNTY_CARDS_FORUM_ID is the previous one, so
         # refreshing that left the current bounty's index stale every time.
@@ -4641,6 +4763,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
             # Background run is done — no more blurb commits, so drop any edit-claim
             # for this blurb (keeps _USER_EDITED_BLURBS from growing unbounded).
             _USER_EDITED_BLURBS.discard(summary_reply.id)
+            _inflight_rows.discard(submission_row)
     # Reap the deferred reactions. They have been running concurrently with
     # everything above, so this is almost always already done; awaiting keeps a
     # strong reference so the loop cannot garbage-collect a pending task, and
@@ -4653,6 +4776,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
         except asyncio.TimeoutError:
             print("[REACT] reactions still pending after 15s")
 
+    _inflight_rows.add(submission_row)
     _bgt = asyncio.create_task(_bg_runner())
     _bg_task_refs.add(_bgt)
     _bgt.add_done_callback(_bg_task_refs.discard)
@@ -4668,6 +4792,7 @@ _BG_SEMAPHORE = asyncio.Semaphore(_BG_LIMIT)
 # asyncio only holds a weak reference to a running task: without this a detached
 # task can be garbage-collected mid-flight and silently vanish.
 _bg_task_refs: set = set()
+_inflight_rows: set = set()   # submission ids being processed right now; repair skips them
 
 _active_vision: set[int] = set()  # prevents double-processing same message
 _GREY_CHARGE_URLS: dict[str, str] = {}  # weapon key -> stashed neutral-grey icon URL (reused)
@@ -4786,7 +4911,7 @@ async def _reparse_submission_by_link(guild, message_link: str) -> dict:
 
     # Recompute feats from the corrected stats (preserve mod/lobby KEEP tags).
     _old_f = [f.strip() for f in (row[11] or '').split(',') if f.strip() and f.strip() != 'None']
-    _KEEP = {'Resubmit', 'Unlisted', 'High Score', 'Brutal', 'Outmatched', 'Uphill'}
+    _KEEP = {'Resubmit', 'Unlisted', 'High Score', 'Score', 'Brutal', 'Outmatched', 'Uphill'}
     _nf = [f for f in _old_f if f in _KEEP]
     _is_triple = is_triple_run(k, td, score, confirmed=('Triple' in _old_f))
     _nf.extend(derive_stat_feats(k, td, d, weapon, FEAT_WEAPONS, _is_triple))
@@ -5226,6 +5351,11 @@ class SubmissionsCog(commands.Cog):
             view=view
         )
         view.prompt_msg = prompt
+        # Where to resume from if the bot is down when the next scorecard is posted.
+        try:
+            await _db.upsert_index_post('submit_watermark', str(message.id), '')
+        except Exception as e:
+            print(f"[SUBMIT] watermark save failed: {e!r}")
 
 
 async def setup(bot):

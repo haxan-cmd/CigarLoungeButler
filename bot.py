@@ -1053,16 +1053,35 @@ intents.reactions = True
 # Safe mention default: the Butler's AI replies echo user-influenced text, so a
 # prompt-injected "@everyone" must never actually ping. everyone/roles OFF blocks
 # the mass-ping vector; users ON keeps legitimate <@id> references working.
-bot = commands.Bot(
+class ButlerBot(commands.Bot):
+    """While an old copy finishes its last runs before a restart, the new copy is already
+    connected. Both receive every event, so the old one stops taking new messages and
+    commands; otherwise it would answer everything twice."""
+
+    def dispatch(self, event_name, /, *args, **kwargs):
+        if _shared.is_shutting_down() and event_name in (
+                'message', 'raw_reaction_add', 'reaction_add', 'member_join'):
+            return
+        super().dispatch(event_name, *args, **kwargs)
+
+
+bot = ButlerBot(
     command_prefix="!", intents=intents,
     allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True),
 )
+
+
+async def _not_shutting_down(interaction):
+    return not _shared.is_shutting_down()
+
+bot.tree.interaction_check = _not_shutting_down
 
 COGS = [
     "cogs.registry",
     "cogs.leaderboards",
     "cogs.bounty",
     "cogs.submissions",
+    "cogs.recovery",
     "cogs.favourites",
     "cogs.personality",
     "cogs.admin",
@@ -1180,7 +1199,8 @@ async def _graceful_shutdown():
     # if Railway allows it: RAILWAY_DEPLOYMENT_DRAINING_SECONDS must be above the 30s here.
     _subs = sys.modules.get('cogs.submissions')
     def _left():
-        return _shared.active_submissions() + len(getattr(_subs, '_bg_task_refs', ()))
+        return (_shared.active_submissions() + len(getattr(_subs, '_bg_task_refs', ()))
+                + len(getattr(_subs, '_queued_msgs', ())))
     for _ in range(60):
         if _left() == 0:
             break

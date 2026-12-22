@@ -173,6 +173,9 @@ _SCHEMA_STATEMENTS = [
     # (best teammate TD, which TUFF uses). Stored so the Kill Gap board is edit- and
     # rebuild-aware exactly like TUFF (gap = player kills - best_teammate_kill).
     "ALTER TABLE submissions ADD COLUMN IF NOT EXISTS best_teammate_kill INTEGER",
+    # FALSE from the moment a run is saved until its boards, card and post are done, so a
+    # run cut off by a restart or timeout can be found and finished (cogs/recovery.py).
+    "ALTER TABLE submissions ADD COLUMN IF NOT EXISTS finished BOOLEAN DEFAULT TRUE",
     # Peasant board: its own isolated table so it never touches marks, weapon
     # boards, or mastery. One row per logged Peasant Run; the board dedupes to the
     # best score per player per map at render time.
@@ -822,8 +825,8 @@ async def add_submission(
              takedowns, kills, deaths, vip, feats, message_link,
              lobby_rank, lobby_size, kills_rank, team_rank, team_size,
              total_lobby_kills, team_td_ratio, team_kill_share, team_td_share, second_place_td, score,
-             team_total_kills, enemy_total_kills, best_teammate_kill)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
+             team_total_kills, enemy_total_kills, best_teammate_kill, finished)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,FALSE)
             RETURNING id
         """,
             timestamp, discord_name, str(discord_id), weapon, cls, map_name, faction,
@@ -2476,6 +2479,25 @@ async def get_recent_submitter_ids(minutes: int = 20) -> list[list]:
             "  AND discord_id IS NOT NULL AND discord_id <> '' "
             "ORDER BY discord_id, submitted_at DESC", str(int(minutes)))
     return [[str(r['discord_id']), r['player_name'] or ''] for r in rows]
+
+
+async def set_submission_finished(submission_id, finished: bool):
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE submissions SET finished=$2 WHERE id=$1",
+                           int(submission_id), finished)
+
+
+async def get_unfinished_submissions(min_age_minutes: int = 4, max_age_hours: int = 48) -> list[list]:
+    """Saved runs whose boards / card / post never got done, oldest first."""
+    pool = _pool_check()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT * FROM submissions WHERE finished = FALSE "
+            "AND submitted_at < (NOW() AT TIME ZONE 'utc') - $1 * INTERVAL '1 minute' "
+            "AND submitted_at > (NOW() AT TIME ZONE 'utc') - $2 * INTERVAL '1 hour' "
+            "ORDER BY submitted_at", min_age_minutes, max_age_hours)
+    return [_row_to_submission(r) for r in rows]
 
 
 async def get_recent_submissions(minutes: int = 20) -> list[list]:
