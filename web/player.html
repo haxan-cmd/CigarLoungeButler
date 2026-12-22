@@ -155,11 +155,11 @@ a.game:hover{background:#383b44}
 .arow .an{color:var(--mut);text-align:right}
 .arow.hd{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
 /* maps */
-.maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
 .mp{border-radius:10px;padding:10px 12px}
-.mp .mn{font-weight:600;font-size:13px;display:flex;justify-content:space-between;gap:6px}
-.mp .mn small{color:var(--c);font-weight:600;font-size:11px}
-.mp .mr{display:flex;gap:14px;margin-top:6px;font-size:12px;color:var(--mut)}
+.mp .mn{font-weight:600;font-size:13px}
+.mp .mr{display:grid;grid-template-columns:50px 1fr 1fr auto;gap:8px;margin-top:6px;font-size:12px;color:var(--mut);align-items:baseline}
+.mp .mr small{color:var(--c);font-weight:600;font-size:11px}
 .mp .mr a,.mp .mr span b{color:var(--ink);font-weight:700;text-decoration:none}
 .mp .mr a:hover{color:var(--gold)}
 /* legendary */
@@ -476,15 +476,18 @@ function honours(d){
 }
 
 function maps(d){
-  const ms=(d.maps||[]).slice(0,12);
+  // One tile per map, one line per faction. Every map shows: a cap sorted by runs
+  // used to hide big games on rarely played maps.
+  const by={};
+  (d.maps||[]).forEach(m=>{(by[m.map]=by[m.map]||{map:m.map,runs:0,f:[]}).f.push(m);by[m.map].runs+=m.runs;});
+  const ms=Object.values(by).sort((a,b)=>b.runs-a.runs||a.map.localeCompare(b.map));
   if(!ms.length) return '';
-  const tile=m=>{
-    const col=FAC_C[m.faction]||'var(--teal)';
-    const best=(v,lk,l)=>{const u=safeUrl(lk);return '<span>'+l+' '+(u?'<a'+linkOpen(lk)+' title="Open the game">'+num(v)+'</a>':'<b>'+num(v)+'</b>')+'</span>';};
-    return '<div class="mp tint" style="--c:'+col+'"><div class="mn"><span>'+esc(m.map)+'</span><small>'+esc(m.faction)+'</small></div>'+
-      '<div class="mr">'+best(m.best_td,m.best_td_link,'TD')+best(m.best_kills,m.best_kills_link,'Kills')+'<span><b>'+num(m.runs)+'</b> runs</span></div></div>';
-  };
-  return '<div class="card"><div class="sechead" style="--c:var(--teal)">Map records <small>personal bests per map</small></div><div class="maps">'+ms.map(tile).join('')+'</div></div>';
+  const best=(v,lk,l)=>'<span>'+l+' '+(safeUrl(lk)?'<a'+linkOpen(lk)+' title="Open the game">'+num(v)+'</a>':'<b>'+num(v)+'</b>')+'</span>';
+  const line=m=>'<div class="mr" style="--c:'+(FAC_C[m.faction]||'var(--teal)')+'"><small>'+esc(m.faction)+'</small>'+
+    best(m.best_td,m.best_td_link,'TD')+best(m.best_kills,m.best_kills_link,'Kills')+'<span>'+num(m.runs)+(m.runs===1?' run':' runs')+'</span></div>';
+  const tile=t=>'<div class="mp tint" style="--c:var(--teal)"><div class="mn">'+esc(t.map)+'</div>'+
+    t.f.sort((a,b)=>b.best_td-a.best_td).map(line).join('')+'</div>';
+  return '<div class="card"><div class="sechead" style="--c:var(--teal)">Map records <small>personal bests per map and faction</small></div><div class="maps">'+ms.map(tile).join('')+'</div></div>';
 }
 
 function chivgamis(d){
