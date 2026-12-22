@@ -616,6 +616,29 @@ async def season_title_stats():
     return await calculate_butler_stats(week_start=_ws.timestamp(), week_end=_now.timestamp())
 
 
+_TITLE_ANNOUNCE_LOCK = asyncio.Lock()
+
+
+async def _claim_title_announcement(stat_key, member_id, seed_only=False):
+    """True when this holder is not the one last announced for the title, and records
+    them as announced. Kept in index_posts so it survives deploys.
+
+    A board-count tie hands the role over silently on average placement. When the first
+    player then edged ahead again, the bot announced the SAME appointment again (Nildain
+    over DC, four times in a week). seed_only just records a holder if none is stored."""
+    slot = f"title_announced_{stat_key}"
+    async with _TITLE_ANNOUNCE_LOCK:
+        try:
+            last = next((p[1] for p in await _db.get_all_index_posts() if p[0] == slot), '')
+            if last == str(member_id) or (seed_only and last):
+                return False
+            await _db.upsert_index_post(slot, str(member_id), '')
+            return not seed_only
+        except Exception as e:
+            print(f"Title announcement record error (not announced): {e}")
+            return False
+
+
 async def update_title_roles(guild, stats, include_weekly=True):
     main_channel = guild.get_channel(MAIN_CHANNEL_ID)
 
@@ -657,6 +680,7 @@ async def update_title_roles(guild, stats, include_weekly=True):
             continue
 
         if current_holders and new_member in current_holders:
+            await _claim_title_announcement(stat_key, new_member.id, seed_only=True)
             continue
 
         # Volatile season titles (Executioner / Warlord) recompute on every
@@ -731,7 +755,8 @@ async def update_title_roles(guild, stats, include_weekly=True):
         except Exception:
             pass
 
-        if main_channel and current_holders and announce:
+        if (main_channel and current_holders and announce
+                and await _claim_title_announcement(stat_key, new_member.id)):
             old_name = current_holders[0].display_name
             new_name = new_member.display_name
             msg = msg_template.format(old=f"**{old_name}**", new=f"**{new_name}**")
