@@ -205,6 +205,13 @@ Sheets era). Cogs index into them positionally. Key maps:
   thumbnail PNG is uploaded to `LETHALITY_STASH_CHANNEL_ID` and referenced by its
   URL, because attachment:// thumbnails detach into standalone images on an
   edited blurb. Do NOT bulk-delete stash-channel images: it breaks old thumbnails.
+- Public website (`web/*.html`, served by bot.py): `/` home, `/hof` (live season card has
+  `id="current"`, the nav's "Current Season" target), `/players` directory (`/players/data`),
+  `/player/<name>` profile (data from `/lab/profile`, rivals lazy from `/lab/profile/rivals`),
+  `/lab`, `/chivgami`, `/join`. The nav markup is repeated in each page (Stats Lab is a
+  dropdown holding Lab + Chivgami); its dropdown styles live in `assets/nav.css`, so a nav
+  change means editing every page's `<nav class="clnav">`. Player names site-wide link to
+  `/player/<name>`.
 - Butler lore: `lore/chiv2_lore.md` holds the Chiv 2 faction and world lore; it is
   injected into the Butler chat context on relevant keywords (`personality.py`
   `_lore_context`), not held permanently in the system prompt.

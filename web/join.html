@@ -47,7 +47,9 @@ textarea{min-height:90px;resize:vertical}
 </style>
 </head>
 <body>
-<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof">Hall of Fame</a><a href="/lab">Stats Lab</a></nav>
+<link rel="stylesheet" href="/assets/nav.css?v=1">
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof#current">Current Season</a><a href="/hof">Hall of Fame</a><a href="/players">Players</a><div class="navdd"><button type="button" class="ddtop" aria-haspopup="true" onclick="this.parentNode.classList.toggle('open')">Stats Lab <span class="caret">▼</span></button><div class="ddmenu"><a href="/lab">Stats Lab<small>Explore every run</small></a><a href="/chivgami">Chivgami<small>Statlines never posted before</small></a></div></div></nav>
+<script>document.addEventListener('click',e=>{document.querySelectorAll('.navdd.open').forEach(d=>{if(!d.contains(e.target))d.classList.remove('open')})});</script>
 <div class="wrap">
 
   <div class="panel" id="formView" hidden>

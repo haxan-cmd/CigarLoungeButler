@@ -114,10 +114,12 @@ html{scroll-behavior:smooth}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
 </style>
 <link rel="stylesheet" href="/assets/motion.css?v=2">
+<link rel="stylesheet" href="/assets/nav.css?v=1">
 <script src="/assets/motion.js?v=1" defer></script>
 </head>
 <body>
-<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof" class="on">Hall of Fame</a><a href="/lab">Stats Lab</a><a href="/chivgami">Chivgami</a><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof#current">Current Season</a><a href="/hof" class="on">Hall of Fame</a><a href="/players">Players</a><div class="navdd"><button type="button" class="ddtop" aria-haspopup="true" onclick="this.parentNode.classList.toggle('open')">Stats Lab <span class="caret">▼</span></button><div class="ddmenu"><a href="/lab">Stats Lab<small>Explore every run</small></a><a href="/chivgami">Chivgami<small>Statlines never posted before</small></a></div></div><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<script>document.addEventListener('click',e=>{document.querySelectorAll('.navdd.open').forEach(d=>{if(!d.contains(e.target))d.classList.remove('open')})});</script>
 <div class="wrap">
   <div class="head">
     <h1>🏆 Hall of Fame</h1>
@@ -129,8 +131,8 @@ html{scroll-behavior:smooth}
 </div>
 <script>
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// A player's name, linked to their card in the Stats Lab (/lab?card=<name>).
-const pl = n => n ? `<a class="pname" href="/lab?card=${encodeURIComponent(n)}" title="View ${esc(n)}\u2019s card">${esc(n)}</a>` : '';
+// A player's name, linked to their web profile (/player/<name>).
+const pl = n => n ? `<a class="pname" href="/player/${encodeURIComponent(n)}" title="View ${esc(n)}\u2019s profile">${esc(n)}</a>` : '';
 const emoImg = tok => { const m=String(tok||'').match(/<(a?):(\w+):(\d+)>/); return m?`<img class="tem" src="https://cdn.discordapp.com/emojis/${m[3]}.${m[1]==='a'?'gif':'png'}" alt="">`:''; };
 
 function titlesSection(titles){
@@ -223,7 +225,7 @@ function seasonCard(s){
       ? `${grid}${finHtml}`
       : `<div class="emptyseason">No results recorded for this season yet.</div>`;
   }
-  return `<div class="season ${live?'live':''}">`
+  return `<div class="season ${live?'live':''}"${live?' id="current" style="scroll-margin-top:80px"':''}>`
     + `<div class="stitle"><h2>${esc(s.label)}</h2>`
     + (live?`<span class="badge"><span class="pdot"></span>In progress</span>`:'')
     + (dates?`<span class="dates">${esc(dates)}</span>`:'')
@@ -250,6 +252,11 @@ async function load(){
     if(cur.length)  body += `<h2 class="sechead">📅 Current Season</h2>` + cur.map(seasonCard).join('');
     if(past.length) body += `<h2 class="sechead">🏁 Past Seasons</h2>` + past.map(seasonCard).join('');
     root.innerHTML = body;
+    // "Current Season" nav link lands on the live season card once it has rendered.
+    if (location.hash === '#current') {
+      const cur = document.getElementById('current');
+      if (cur) cur.scrollIntoView({block: 'start'});
+    }
     document.getElementById('foot').textContent = `Cigar Lounge Butler · updated ${d.generated_at}`;
   }catch(e){
     root.innerHTML = `<div class="err">Couldn't load the Hall of Fame right now.<br><span style="color:var(--mut);font-size:12px">${esc(e.message)}</span></div>`;

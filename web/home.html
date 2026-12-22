@@ -128,16 +128,12 @@ a{color:inherit}
 }
 </style>
 <link rel="stylesheet" href="/assets/motion.css?v=2">
+<link rel="stylesheet" href="/assets/nav.css?v=1">
 <script src="/assets/motion.js?v=1" defer></script>
 </head>
 <body>
-<nav class="clnav">
-  <a href="/" class="brand">Cigar Lounge</a>
-  <a href="/hof">Hall of Fame</a>
-  <a href="/lab">Stats Lab</a>
-  <a href="/chivgami">Chivgami</a>
-  <a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a>
-</nav>
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof#current">Current Season</a><a href="/hof">Hall of Fame</a><a href="/players">Players</a><div class="navdd"><button type="button" class="ddtop" aria-haspopup="true" onclick="this.parentNode.classList.toggle('open')">Stats Lab <span class="caret">▼</span></button><div class="ddmenu"><a href="/lab">Stats Lab<small>Explore every run</small></a><a href="/chivgami">Chivgami<small>Statlines never posted before</small></a></div></div><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<script>document.addEventListener('click',e=>{document.querySelectorAll('.navdd.open').forEach(d=>{if(!d.contains(e.target))d.classList.remove('open')})});</script>
 
 <div class="wrap">
   <section class="hero">

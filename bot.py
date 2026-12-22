@@ -332,7 +332,10 @@ async def run_healthcheck():
                 'bounties': await get_all_bounties(),
             }
             guild = bot.get_guild(config.GUILD_ID)
+            _t0 = _t.time()
             payload = await build_profile_payload(name, did, cached_data=cached, guild=guild)
+            print(f"[PROFILE] built {name!r} in {_t.time() - _t0:.2f}s "
+                  f"(total incl. loads {_t.time() - now:.2f}s)")
         except RuntimeError:
             return web.Response(status=503, text="database unavailable")
         except Exception as _e:
@@ -344,6 +347,86 @@ async def run_healthcheck():
             _profile_cache.clear()
         _profile_cache[p.lower()] = (body, now)
         return web.Response(text=body, content_type="application/json")
+
+    _rivals_cache = {}   # player-name (lower) -> (body, ts)
+
+    async def rivals_data(request):
+        # Lazy rivals block for the web profile (the roster engine is too slow to sit in
+        # /lab/profile). Names + meeting counts only. Cached ~15 min per player.
+        p = (request.query.get("p") or "").strip()
+        if not p:
+            return web.Response(status=400, text="?p= (player name) required")
+        import time as _t
+        now = _t.time()
+        _hit = _rivals_cache.get(p.lower())
+        if _hit and (now - _hit[1]) < 900:
+            return web.Response(text=_hit[0], content_type="application/json")
+        try:
+            from utils.db import get_name_to_id_map
+            from cogs.registry import build_rivals_payload
+            did = (await get_name_to_id_map()).get(p.lower(), "")
+            if not did:
+                return web.Response(status=404, text="no such player")
+            _t0 = _t.time()
+            payload = await build_rivals_payload(did)
+            print(f"[PROFILE] rivals {p!r} in {_t.time() - _t0:.2f}s")
+        except RuntimeError:
+            return web.Response(status=503, text="database unavailable")
+        except Exception as _e:
+            print(f"[PROFILE] rivals error for {p!r}: {_e}")
+            return web.Response(status=500, text="rivals unavailable")
+        body = json.dumps(payload, default=str, ensure_ascii=False)
+        if len(_rivals_cache) > 200:
+            _rivals_cache.clear()
+        _rivals_cache[p.lower()] = (body, now)
+        return web.Response(text=body, content_type="application/json")
+
+    _players_cache = {"body": None, "ts": 0.0}
+
+    async def players_data(request):
+        # Public player directory: registry name, marks, run count, last active. No ids.
+        import time as _t
+        now = _t.time()
+        if _players_cache["body"] is not None and (now - _players_cache["ts"]) < 120:
+            return web.Response(text=_players_cache["body"], content_type="application/json")
+        try:
+            from utils.db import get_all_players
+            rows = await get_all_players()
+        except RuntimeError:
+            return web.Response(status=503, text="database unavailable")
+        except Exception as _e:
+            print(f"[PLAYERS] directory error: {_e}")
+            return web.Response(status=500, text="players unavailable")
+
+        def _n(v):
+            try:
+                return int(float(str(v).strip()))
+            except (ValueError, TypeError):
+                return 0
+        out, seen = [], set()
+        for r in rows:
+            nm = (r[1] or "").strip() if len(r) > 1 and r[1] else ""
+            if not nm or nm.lower() in seen:
+                continue
+            seen.add(nm.lower())
+            out.append({"name": nm,
+                        "marks": _n(r[3]) if len(r) > 3 else 0,
+                        "runs": _n(r[4]) if len(r) > 4 else 0,
+                        "last": (str(r[5]).strip()[:10] if len(r) > 5 and r[5] else "")})
+        body = json.dumps({"players": out}, ensure_ascii=False)
+        _players_cache["body"], _players_cache["ts"] = body, now
+        return web.Response(text=body, content_type="application/json")
+
+    async def players_page(request):
+        # Public player directory page (search + sort, links to /player/<name>).
+        try:
+            _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "players.html")
+            with open(_p, encoding="utf-8") as f:
+                html = f.read()
+        except Exception:
+            return web.Response(status=500, text="players page missing")
+        return web.Response(text=html, content_type="text/html",
+                            headers={"Cache-Control": "no-cache, must-revalidate"})
 
     async def player_page(request):
         # Public web player profile: /player/<name>. The page fetches /lab/profile itself;
@@ -754,7 +837,7 @@ async def run_healthcheck():
 
     # Human-facing pages to count. Data/asset/API/OAuth routes are deliberately
     # excluded so the numbers reflect real visits, not the pages' own fetches.
-    _ANALYTICS_PAGES = {"/", "/lab", "/hof", "/join", "/join/status"}
+    _ANALYTICS_PAGES = {"/", "/lab", "/hof", "/join", "/join/status", "/players", "/chivgami"}
 
     @web.middleware
     async def _traffic_logger(request, handler):
@@ -814,6 +897,9 @@ async def run_healthcheck():
     app.router.add_get("/lab/card", card_data)
     app.router.add_get("/lab/profile", profile_data)
     app.router.add_get("/player/{name}", player_page)
+    app.router.add_get("/lab/profile/rivals", rivals_data)
+    app.router.add_get("/players", players_page)
+    app.router.add_get("/players/data", players_data)
     app.router.add_get("/chivgami", chivgami_page)
     app.router.add_get("/chivgami/data", chivgami_data)
     app.router.add_get("/chivgami/line", chivgami_line_data)

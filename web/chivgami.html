@@ -55,10 +55,12 @@ a{color:var(--gold)}
 .row.clk:hover{background:#ffffff10}
 </style>
 <link rel="stylesheet" href="/assets/motion.css?v=2">
+<link rel="stylesheet" href="/assets/nav.css?v=1">
 <script src="/assets/motion.js?v=1" defer></script>
 </head>
 <body>
-<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof">Hall of Fame</a><a href="/lab">Stats Lab</a><a href="/chivgami" class="on">Chivgami</a><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof#current">Current Season</a><a href="/hof">Hall of Fame</a><a href="/players">Players</a><div class="navdd"><button type="button" class="ddtop on" aria-haspopup="true" onclick="this.parentNode.classList.toggle('open')">Stats Lab <span class="caret">▼</span></button><div class="ddmenu"><a href="/lab">Stats Lab<small>Explore every run</small></a><a href="/chivgami" class="on">Chivgami<small>Statlines never posted before</small></a></div></div><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<script>document.addEventListener('click',e=>{document.querySelectorAll('.navdd.open').forEach(d=>{if(!d.contains(e.target))d.classList.remove('open')})});</script>
 <div class="wrap">
   <div class="head"><h1>📜 The Chivgami Ledger</h1><div class="sub">Every brand-new takedowns / kills / deaths line ever posted. A statline becomes a <b>chivgami</b> the first time its exact TD/K/D is recorded here. Search a player for their collection, or a statline for its full history.</div></div>
   <div class="rule"></div>
@@ -76,8 +78,8 @@ let MOST=[];    // [td,k,d,count]
 function pickLine(td,k,d){ const q=document.getElementById('q'); q.value=td+'/'+k+'/'+d; renderStatline(td,k,d); window.scrollTo({top:Math.max(0,q.getBoundingClientRect().top+window.scrollY-80),behavior:'smooth'}); }
 function fmtDate(iso){ if(!iso)return''; const d=new Date(iso); if(isNaN(d))return''; return d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});}
 function medal(i){return ['🥇','🥈','🥉'][i-1]||('#'+i);}
-// A player's name, linked to their card in the Stats Lab (/lab?card=<name>).
-function plink(n){return '<a class="pname" href="/lab?card='+encodeURIComponent(n||'')+'" title="View '+esc(n)+'\u2019s card">'+esc(n)+'</a>';}
+// A player's name, linked to their web profile (/player/<name>).
+function plink(n){return '<a class="pname" href="/player/'+encodeURIComponent(n||'')+'" title="View '+esc(n)+'\u2019s profile">'+esc(n)+'</a>';}
 function renderDefault(){
   const view=document.getElementById('view');
   const cnt={}; for(const m of MINTED){const nm=(m[3]||'?');cnt[nm]=(cnt[nm]||0)+1;}

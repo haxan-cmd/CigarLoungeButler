@@ -199,10 +199,12 @@ select:focus,input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 
 }
 </style>
 <link rel="stylesheet" href="/assets/motion.css?v=2">
+<link rel="stylesheet" href="/assets/nav.css?v=1">
 <script src="/assets/motion.js?v=1" defer></script>
 </head>
 <body>
-<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof">Hall of Fame</a><a href="/lab" class="on">Stats Lab</a><a href="/chivgami">Chivgami</a><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof#current">Current Season</a><a href="/hof">Hall of Fame</a><a href="/players">Players</a><div class="navdd"><button type="button" class="ddtop on" aria-haspopup="true" onclick="this.parentNode.classList.toggle('open')">Stats Lab <span class="caret">▼</span></button><div class="ddmenu"><a href="/lab" class="on">Stats Lab<small>Explore every run</small></a><a href="/chivgami">Chivgami<small>Statlines never posted before</small></a></div></div><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<script>document.addEventListener('click',e=>{document.querySelectorAll('.navdd.open').forEach(d=>{if(!d.contains(e.target))d.classList.remove('open')})});</script>
 <div class="wrap">
   <div class="head">
     <h1>Stats Lab</h1>
@@ -1250,7 +1252,7 @@ function paintCard(){
   if(!d||!d.messages||!d.messages.length){ h.innerHTML=String(html`<div class="empty">No card on file for ${pc.name} yet.</div>`); return; }
   const card=document.createElement('div'); card.className='card pcard';
   const banner=raw('<img class="bspacer" src="/assets/WMMR_Spacer_Bottom.png" alt="" style="margin:16px auto" onerror="this.remove()">');
-  card.innerHTML=html`<img class="bspacer" src="/assets/WMMR_Spacer_Top.png" alt="" onerror="this.remove()"><div class="cardtitle">🗂️ ${d.name}</div>${raw(_cardSparks(d.name, d.did))}${d.messages.map(function(m,i){
+  card.innerHTML=html`<img class="bspacer" src="/assets/WMMR_Spacer_Top.png" alt="" onerror="this.remove()"><div class="cardtitle">🗂️ ${d.name}<a href="/player/${encodeURIComponent(d.name)}" style="margin-left:auto;font-size:12.5px;font-weight:600;color:var(--gold);text-decoration:none;border:1px solid #e0a84c66;border-radius:999px;padding:4px 12px">Open full profile →</a></div>${raw(_cardSparks(d.name, d.did))}${d.messages.map(function(m,i){
     return html`${i?banner:''}${mdToHtml(m)}`;
   })}<img class="bspacer" src="/assets/WMMR_Spacer_Bottom.png" alt="" style="margin-top:14px" onerror="this.remove()">`;
   h.innerHTML=''; h.appendChild(card);

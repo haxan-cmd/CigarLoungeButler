@@ -16,11 +16,13 @@
 <link rel="icon" type="image/png" href="/assets/loungestaticcircle.png">
 <style>
 :root{
-  --bg:#22242a;--panel:#2b2d34;--panel2:#31343c;--ink:#f2f3f5;--mut:#8b8f9a;
-  --gold:#e0a84c;--blue:#5b8dd9;--teal:#4fb3a1;--grid:#34373f;--silver:#b8bec9;--bronze:#c08a5a;
+  --bg:#22242a;--panel:#2b2d34;--panel2:#31343c;--ink:#f2f3f5;--mut:#8b8f9a;--grid:#34373f;
+  --gold:#e0a84c;--coral:#e2774f;--teal:#4fb3a1;--blue:#5b8dd9;--lav:#8f9be0;--red:#e06363;
+  --silver:#c3c9d4;--bronze:#c98d5a;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:'Poppins',system-ui,-apple-system,sans-serif;font-size:14px}
+html{background:var(--bg);min-height:100%}
+body{min-height:100vh;margin:0;background:var(--bg);color:var(--ink);font-family:'Poppins',system-ui,-apple-system,sans-serif;font-size:14px}
 a{color:var(--gold)}
 .clnav{display:flex;align-items:center;gap:4px;max-width:1080px;margin:0 auto;padding:12px 20px 10px;flex-wrap:wrap;
   position:sticky;top:0;z-index:50;background:#22242aef;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-bottom:1px solid var(--grid)}
@@ -28,74 +30,161 @@ a{color:var(--gold)}
 .clnav a{color:var(--mut);text-decoration:none;font-size:13px;padding:7px 14px;border-radius:9px;font-weight:600;transition:background .14s,color .14s}
 .clnav a:hover{color:var(--ink)}
 .clnav a.joinbtn{margin-left:auto;background:var(--gold);color:#241c08;font-weight:700}
+.clnav a.on{background:var(--gold);color:#241c08}
 .wrap{max-width:1080px;margin:0 auto;padding:22px 20px 70px}
+
+/* tint helpers: any element with --c gets a matching soft wash / border */
+.tint{background:color-mix(in srgb,var(--c) 9%,var(--panel2));border:1px solid color-mix(in srgb,var(--c) 28%,var(--grid))}
+.cval{color:var(--c)}
+
 .card{background:var(--panel);border:1px solid var(--grid);border-radius:14px;padding:18px 20px;margin-bottom:14px}
-.sechead{font-size:13px;color:var(--mut);margin:0 0 12px;letter-spacing:.4px;text-transform:uppercase;font-weight:600;display:flex;justify-content:space-between;align-items:baseline}
-.sechead small{text-transform:none;letter-spacing:0;font-weight:400}
+.sechead{font-size:13px;color:var(--ink);margin:0 0 14px;letter-spacing:.4px;text-transform:uppercase;font-weight:600;
+  display:flex;align-items:center;gap:9px}
+.sechead::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--c,var(--gold))}
+.sechead small{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400;color:var(--mut)}
 .ce{width:20px;height:20px;vertical-align:-4px;object-fit:contain}
 .ce.lg{width:28px;height:28px}
+
 /* hero */
-.hero{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
-.avatar{width:64px;height:64px;border-radius:50%;background:var(--panel2);border:1px solid var(--grid);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--gold);flex:none}
-.hname{font-size:26px;font-weight:700;margin:0;line-height:1.15}
-.hsub{color:var(--mut);font-size:13px;margin:3px 0 8px}
+.hero{display:flex;gap:18px;align-items:center;flex-wrap:wrap;
+  background:radial-gradient(700px 220px at 0% 0%,#e0a84c1f,transparent 70%),radial-gradient(500px 200px at 100% 100%,#5b8dd914,transparent 70%),var(--panel);
+  border-color:#e0a84c40}
+.avatar{width:66px;height:66px;border-radius:50%;flex:none;padding:2px;
+  background:conic-gradient(from 210deg,var(--gold),var(--coral),var(--lav),var(--teal),var(--gold))}
+.avatar>span{width:100%;height:100%;border-radius:50%;background:var(--panel);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--gold)}
+.hname{font-size:27px;font-weight:700;margin:0;line-height:1.15}
+.hsub{color:var(--mut);font-size:13px;margin:3px 0 9px}
+.hsub b{color:var(--gold);font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--panel2);border:1px solid var(--grid);color:var(--ink);display:inline-flex;align-items:center;gap:5px;text-decoration:none}
-.chip.gold{border-color:#e0a84c66;color:var(--gold)}
+.chip{font-size:12px;padding:3px 10px;border-radius:999px;color:var(--ink);display:inline-flex;align-items:center;gap:5px;text-decoration:none}
+.chip.title{background:#e0a84c26;border:1px solid #e0a84c80;color:#f3cf8c;font-weight:600}
 .hstat{margin-left:auto;text-align:right}
-.hstat .n{font-size:30px;font-weight:700;line-height:1}
+.hstat .n{font-size:32px;font-weight:700;line-height:1;color:var(--gold)}
 .hstat .l{font-size:11px;color:var(--mut)}
+
 /* stat strip */
 .strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
-.stat{background:var(--panel);border:1px solid var(--grid);border-radius:12px;padding:12px 14px}
+.stat{border-radius:12px;padding:12px 14px 11px;position:relative;overflow:hidden;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--c) 13%,transparent),transparent 75%),var(--panel);
+  border:1px solid color-mix(in srgb,var(--c) 30%,var(--grid))}
 .stat .l{font-size:11.5px;color:var(--mut)}
-.stat .v{font-size:22px;font-weight:700;margin:2px 0}
-.stat .p{font-size:11.5px;color:var(--mut)}
-.stat .p.hi{color:var(--teal)}
+.stat .v{font-size:22px;font-weight:700;margin:2px 0 6px}
+.stat .p{font-size:11.5px;color:var(--mut);display:flex;justify-content:space-between}
+.stat .p b{color:var(--c);font-weight:600}
+.meter{height:4px;border-radius:2px;background:#ffffff10;margin-top:5px;overflow:hidden}
+.meter>span{display:block;height:100%;border-radius:2px;background:var(--c)}
+
 /* personal bests */
 .pbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
-.pb{display:flex;justify-content:space-between;align-items:baseline;padding:8px 10px;border-radius:9px;background:var(--panel2);text-decoration:none;color:var(--ink)}
+.pb{display:flex;justify-content:space-between;align-items:baseline;padding:9px 11px;border-radius:10px;text-decoration:none;color:var(--ink)}
 .pb .l{font-size:12px;color:var(--mut)}
-.pb .v{font-weight:700}
-a.pb:hover .v{color:var(--gold)}
+.pb .v{font-weight:700;color:var(--c)}
+a.pb:hover{border-color:var(--c)}
+
 /* mastery */
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
-.wp{display:flex;align-items:center;gap:10px;border:1px solid var(--grid);border-radius:10px;padding:8px 10px;background:var(--panel2)}
-.wp.vir{border-color:#e0a84c88}
+.wp{display:flex;align-items:center;gap:10px;border-radius:10px;padding:8px 10px}
 .wp .wn{font-size:13px;font-weight:600}
 .wp .ws{font-size:11px;color:var(--mut)}
+.wp.vir .ws,.wp.mas .ws{color:var(--gold)}
 .ring{flex:none}
+
 /* feats */
 .fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
-.fb{border:1px solid var(--grid);border-radius:10px;padding:10px 8px;text-align:center;background:var(--panel2)}
+.fb{border-radius:10px;padding:10px 8px;text-align:center}
 .fb .fe{height:30px;display:flex;align-items:center;justify-content:center;gap:2px}
 .fb .fl{font-size:12px;margin-top:4px;line-height:1.25}
-.fb .fc{font-size:15px;font-weight:700;color:var(--gold)}
-.fb.hh{border-color:#e0a84c88}
-.bar{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden;margin-top:5px}
-.bar>span{display:block;height:100%;background:var(--gold);border-radius:3px}
+.fb .fc{font-size:15px;font-weight:700;color:var(--c)}
+.bar{height:6px;background:#ffffff10;border-radius:3px;overflow:hidden;margin-top:5px}
+.bar>span{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--lav),var(--gold))}
 .hhrow{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:14px}
+
 /* boards */
 .boards{display:flex;flex-wrap:wrap;gap:6px}
 .bchip{font-size:12.5px;padding:4px 11px;border-radius:999px;border:1px solid var(--grid);background:var(--panel2);color:var(--ink);text-decoration:none;display:inline-flex;gap:6px;align-items:center}
-.bchip b{font-weight:700}
-.bchip.p1{border-color:#e0a84caa}.bchip.p1 b{color:var(--gold)}
-.bchip.p2 b{color:var(--silver)}.bchip.p3 b{color:var(--bronze)}
+.bchip i{width:7px;height:7px;border-radius:50%;background:var(--k);flex:none}
+.bchip b{font-weight:700;color:var(--mut)}
+.bchip.p1{background:#e0a84c22;border-color:#e0a84c99}.bchip.p1 b{color:var(--gold)}
+.bchip.p2{background:#c3c9d414;border-color:#c3c9d455}.bchip.p2 b{color:var(--silver)}
+.bchip.p3{background:#c98d5a18;border-color:#c98d5a66}.bchip.p3 b{color:var(--bronze)}
 a.bchip:hover{border-color:var(--gold)}
+.legend{display:flex;gap:14px;font-size:11.5px;color:var(--mut);margin-top:12px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:7px;height:7px;border-radius:50%;background:var(--k)}
 .more{background:none;border:1px solid var(--grid);color:var(--mut);border-radius:999px;padding:4px 12px;font:inherit;font-size:12px;cursor:pointer}
-.more:hover{color:var(--ink)}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
-@media(max-width:760px){.two{grid-template-columns:1fr}.hstat{margin-left:0;text-align:left}}
+.more:hover{color:var(--ink);border-color:var(--gold)}
+/* layout */
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px}
+.two>.card{margin-bottom:14px}
+.pname{color:inherit;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:2px;transition:color .15s,text-decoration-color .15s}
+.pname:hover{color:var(--gold);text-decoration-color:var(--gold)}
+/* recent form */
+.spark{width:100%;height:78px;display:block}
+.slegend{display:flex;gap:14px;font-size:11.5px;color:var(--mut);margin:4px 0 10px}
+.slegend span::before{content:"";display:inline-block;width:10px;height:3px;border-radius:2px;background:var(--c);margin-right:5px;vertical-align:3px}
+.games{display:flex;flex-direction:column;gap:4px}
+.game{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:6px 10px;border-radius:8px;background:var(--panel2);font-size:12.5px;color:var(--ink);text-decoration:none}
+a.game:hover{background:#383b44}
+.game .dt{color:var(--mut);font-size:11.5px}
+.game .wm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.game .wm small{color:var(--mut)}
+.game .tkd b{color:var(--gold)}.game .tkd i{font-style:normal;color:var(--coral)}.game .tkd u{text-decoration:none;color:var(--mut)}
+.tag{font-size:10.5px;padding:1px 7px;border-radius:999px;font-weight:600;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c);border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+/* rivals */
+.nem{display:flex;gap:14px;align-items:center;padding:12px 14px;border-radius:12px;margin-bottom:10px}
+.nem .big{font-size:18px;font-weight:700}
+.nem .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--c);font-weight:600}
+.vs{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:12px;color:var(--mut);margin-top:6px}
+.vsbar{height:6px;border-radius:3px;overflow:hidden;display:flex;background:#ffffff10}
+.vsbar span{display:block;height:100%}
+.rlist{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.rlist .chip{background:var(--panel2);border:1px solid var(--grid)}
+.rlist .chip small{color:var(--mut)}
+/* activity */
+.heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,11px);gap:3px;overflow-x:auto;padding-bottom:4px}
+.heat i{width:11px;height:11px;border-radius:2px;background:#ffffff0b}
+.heat i.l1{background:#e0a84c4d}.heat i.l2{background:#e0a84c8c}.heat i.l3{background:#e0a84cd9}.heat i.l4{background:#ffd27a}
+.hstats{display:flex;gap:22px;flex-wrap:wrap;margin-top:12px}
+.hstats div{font-size:11.5px;color:var(--mut)}
+.hstats b{display:block;font-size:18px;color:var(--ink)}
+/* arsenal */
+.ars{display:flex;flex-direction:column;gap:6px}
+.arow{display:grid;grid-template-columns:130px minmax(0,1fr) 70px 70px;gap:10px;align-items:center;font-size:12.5px}
+.arow .ab{height:8px;border-radius:4px;background:#ffffff0d;overflow:hidden}
+.arow .ab span{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--coral),var(--gold))}
+.arow .an{color:var(--mut);text-align:right}
+.arow.hd{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+/* maps */
+.maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.mp{border-radius:10px;padding:10px 12px}
+.mp .mn{font-weight:600;font-size:13px;display:flex;justify-content:space-between;gap:6px}
+.mp .mn small{color:var(--c);font-weight:600;font-size:11px}
+.mp .mr{display:flex;gap:14px;margin-top:6px;font-size:12px;color:var(--mut)}
+.mp .mr a,.mp .mr span b{color:var(--ink);font-weight:700;text-decoration:none}
+.mp .mr a:hover{color:var(--gold)}
+/* legendary */
+.legs{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.leg{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;text-decoration:none;color:var(--ink)}
+.leg .lv{font-weight:700}
+.leg .lm{font-size:11.5px;color:var(--mut)}
+a.leg:hover{border-color:var(--c)}
+/* misc chips */
+.cg{font-variant-numeric:tabular-nums;font-size:12.5px;padding:4px 10px;border-radius:8px;text-decoration:none;color:var(--ink)}
+a.cg:hover{border-color:var(--c)}
+@media(max-width:860px){.two{grid-template-columns:1fr}.arow{grid-template-columns:100px minmax(0,1fr) 56px 56px}}
+@media(max-width:760px){.hstat{margin-left:0;text-align:left}}
 .muted{color:var(--mut);font-size:13px}
 .loading{animation:pulse 1.4s ease-in-out infinite;color:var(--mut)}
 @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <link rel="stylesheet" href="/assets/motion.css?v=2">
+<link rel="stylesheet" href="/assets/nav.css?v=1">
 <script src="/assets/motion.js?v=1" defer></script>
 </head>
 <body>
-<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof">Hall of Fame</a><a href="/lab">Stats Lab</a><a href="/chivgami">Chivgami</a><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof#current">Current Season</a><a href="/hof">Hall of Fame</a><a href="/players" class="on">Players</a><div class="navdd"><button type="button" class="ddtop" aria-haspopup="true" onclick="this.parentNode.classList.toggle('open')">Stats Lab <span class="caret">▼</span></button><div class="ddmenu"><a href="/lab">Stats Lab<small>Explore every run</small></a><a href="/chivgami">Chivgami<small>Statlines never posted before</small></a></div></div><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<script>document.addEventListener('click',e=>{document.querySelectorAll('.navdd.open').forEach(d=>{if(!d.contains(e.target))d.classList.remove('open')})});</script>
 <div class="wrap" id="root"><p class="loading">Loading profile…</p></div>
 <script>
 (function(){
@@ -103,67 +192,82 @@ const root=document.getElementById('root');
 const seg=location.pathname.split('/').filter(Boolean);
 const NAME=decodeURIComponent(seg[seg.length-1]||'');
 
+// One colour per kind of stat, reused across the strip, bests and feats so a colour
+// always means the same thing on the page.
+const C={td:'var(--gold)',kills:'var(--coral)',kd:'var(--teal)',ks:'var(--blue)',wl:'var(--lav)',leth:'var(--red)'};
+const FEAT_C={'200 Takedowns':C.td,'100 Kills':C.kills,'200 TD / 100 Kills':C.kills,'Triple':C.wl,'Triple + Predator':C.wl,
+  'Flawless':C.ks,'Hybrid':C.kd,'Pacifist':C.kd,'Predator':C.leth,'TUFF':C.td,'Peasant Extractions':C.kd,
+  'Hundred-Handed':C.wl,'The Hundred-Handed':C.wl};
+const FEAT_BOARDS=new Set(['100 Kills','200 Takedowns','Triple','TUFF','Flawless','Mallet','Knife','Healing Horn','Healing Banner','Pacifist','Hybrid','Score']);
+const KIND_C={weapon:'var(--coral)',map:'var(--teal)',feat:'var(--lav)'};
+function boardKind(n){return FEAT_BOARDS.has(n)?'feat':(n.indexOf(' - ')>=0?'map':'weapon');}
+
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function emo(tok,cls){
   if(!tok) return '';
-  return String(tok).replace(/<(a?):(\w+):(\d+)>/g,function(_,a,nm,id){
-    return '<img class="ce'+(cls?' '+cls:'')+'" src="https://cdn.discordapp.com/emojis/'+id+'.'+(a==='a'?'gif':'png')+'" alt="" title="'+esc(nm)+'" loading="lazy">';
+  return esc(tok).replace(/&lt;(a?):(\w+):(\d+)&gt;/g,function(_,a,nm,id){
+    return '<img class="ce'+(cls?' '+cls:'')+'" src="https://cdn.discordapp.com/emojis/'+id+'.'+(a==='a'?'gif':'png')+'" alt="" title="'+nm+'" loading="lazy">';
   });
 }
 function safeUrl(u){u=String(u||'');return /^https:\/\//.test(u)?u:'';}
-function num(v,d){if(v==null)return '–';return (d?Number(v).toFixed(d):Math.round(v)).toLocaleString();}
+function num(v,d){if(v==null)return '–';return d?Number(v).toFixed(d):Math.round(v).toLocaleString();}
 function ordinal(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0]);}
 
 function ring(frac,color){
   const r=15,c=2*Math.PI*r,f=Math.max(0,Math.min(1,frac||0));
-  return '<svg class="ring" width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="'+r+'" fill="none" stroke="#3a3d46" stroke-width="3"/>'+
+  return '<svg class="ring" width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="'+r+'" fill="none" stroke="#ffffff14" stroke-width="3"/>'+
     '<circle cx="18" cy="18" r="'+r+'" fill="none" stroke="'+color+'" stroke-width="3" stroke-linecap="round" stroke-dasharray="'+(c*f).toFixed(1)+' '+c.toFixed(1)+'" transform="rotate(-90 18 18)"/></svg>';
 }
 
 function hero(d){
   const initials=(d.name||'?').split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
-  const sub=[d.archetype,d.damage_style].filter(Boolean).join(' · ');
+  const sub=[d.archetype,d.damage_style].filter(Boolean).map(esc).join(' · ');
   let chips='';
-  (d.titles||[]).forEach(t=>{chips+='<span class="chip gold">'+emo(t.emoji)+esc(t.label)+'</span>';});
-  (d.classes||[]).forEach(c=>{chips+='<span class="chip" title="'+esc(c.name)+' rank">'+emo(c.emoji)+esc(c.name)+' · '+esc(c.rank)+'</span>';});
-  return '<div class="card hero"><div class="avatar">'+esc(initials)+'</div><div style="min-width:0;flex:1">'+
+  (d.titles||[]).forEach(t=>{chips+='<span class="chip title">'+emo(t.emoji)+esc(t.label)+'</span>';});
+  (d.classes||[]).forEach(c=>{chips+='<span class="chip tint" style="--c:var(--lav)" title="'+esc(c.name)+' rank">'+emo(c.emoji)+esc(c.name)+' · '+esc(c.rank)+'</span>';});
+  return '<div class="card hero"><div class="avatar"><span>'+esc(initials)+'</span></div><div style="min-width:0;flex:1">'+
     '<h1 class="hname">'+esc(d.name)+'</h1>'+
-    '<div class="hsub">'+esc(d.title||'')+(sub?' · '+esc(sub):'')+'</div>'+
+    '<div class="hsub">'+(d.title?'<b>'+esc(d.title)+'</b>':'')+(sub?' · '+sub:'')+'</div>'+
     '<div class="chips">'+chips+'</div></div>'+
     '<div class="hstat"><div class="n" data-countup>'+num(d.total_submissions)+'</div><div class="l">submissions</div></div></div>';
 }
 
 function strip(d){
   const c=d.career||{},p=d.percentiles||{};
-  const defs=[['avg_td','Avg takedowns',1,''],['avg_kills','Avg kills',1,''],['kd','K/D',2,''],
-              ['kill_share','Kill share',1,'%'],['warlord','Warlord',1,'%'],['lethality','Lethality',1,'%']];
+  const defs=[['avg_td','Avg takedowns',1,'',C.td],['avg_kills','Avg kills',1,'',C.kills],['kd','K/D',2,'',C.kd],
+              ['kill_share','Kill share',1,'%',C.ks],['warlord','Warlord',1,'%',C.wl],['lethality','Lethality',1,'%',C.leth]];
   let h='<div class="strip">';
-  defs.forEach(([k,l,dp,suf])=>{
+  defs.forEach(([k,l,dp,suf,col])=>{
     if(c[k]==null) return;
     const pc=p[k];
-    const pt=pc&&pc.top_pct!=null?'<div class="p'+(pc.top_pct<=25?' hi':'')+'" title="'+ordinal(pc.rank)+' of '+pc.of+' players with 5+ runs">top '+pc.top_pct+'%</div>':'<div class="p">&nbsp;</div>';
-    h+='<div class="stat"><div class="l">'+l+'</div><div class="v">'+num(c[k],dp)+suf+'</div>'+pt+'</div>';
+    let pt='<div class="p">&nbsp;</div><div class="meter"></div>';
+    if(pc&&pc.top_pct!=null){
+      const fill=Math.max(4,100-pc.top_pct+1);
+      pt='<div class="p" title="'+ordinal(pc.rank)+' of '+pc.of+' players with 5+ runs"><b>top '+pc.top_pct+'%</b><span>'+ordinal(pc.rank)+' / '+pc.of+'</span></div>'+
+         '<div class="meter"><span style="width:'+fill+'%"></span></div>';
+    }
+    h+='<div class="stat" style="--c:'+col+'"><div class="l">'+l+'</div><div class="v">'+num(c[k],dp)+suf+'</div>'+pt+'</div>';
   });
   return h+'</div>';
 }
 
 function bests(d){
   const b=d.personal_bests||{};
-  const rows=[['Kills',b.kills,'',b.kills_link],['Takedowns',b.td,'',b.td_link],
-    ['Kill share',b.executioner,'%',b.executioner_link],['Warlord',b.warlord,'%',b.warlord_link],
-    ['Lethality',b.lethality,'%',b.lethality_link],['100-kill games',b.hundos,'','']];
+  const rows=[['Kills',b.kills,'',b.kills_link,C.kills],['Takedowns',b.td,'',b.td_link,C.td],
+    ['Kill share',b.executioner,'%',b.executioner_link,C.ks],['Warlord',b.warlord,'%',b.warlord_link,C.wl],
+    ['Lethality',b.lethality,'%',b.lethality_link,C.leth],['100-kill games',b.hundos,'','',C.kills]];
   let h='';
-  rows.forEach(([l,v,suf,lk])=>{
+  rows.forEach(([l,v,suf,lk,col])=>{
     if(!v) return;
     const u=safeUrl(lk),tag=u?'a':'div';
-    h+='<'+tag+' class="pb"'+(u?' href="'+esc(u)+'" target="_blank" rel="noopener" title="Open the game"':'')+'><span class="l">'+l+'</span><span class="v">'+num(v,suf?0:0)+suf+'</span></'+tag+'>';
+    h+='<'+tag+' class="pb tint" style="--c:'+col+'"'+(u?' href="'+esc(u)+'" target="_blank" rel="noopener" title="Open the game"':'')+'><span class="l">'+l+'</span><span class="v">'+num(v)+suf+'</span></'+tag+'>';
   });
   if(!h) return '';
   let note='';
   if(b.lethality&&b.lethality_weapon&&b.lethality_lounge_avg!=null){
-    note='<div class="muted" style="margin-top:8px">Best lethality on '+esc(b.lethality_weapon)+' · lounge avg '+num(b.lethality_lounge_avg)+'%</div>';
+    note='<div class="muted" style="margin-top:9px">Best lethality on '+esc(b.lethality_weapon)+' · lounge avg '+num(b.lethality_lounge_avg)+'%</div>';
   }
-  return '<div class="card"><div class="sechead">Personal bests</div><div class="pbs">'+h+'</div>'+note+'</div>';
+  return '<div class="card"><div class="sechead" style="--c:var(--coral)">Personal bests</div><div class="pbs">'+h+'</div>'+note+'</div>';
 }
 
 function mastery(d){
@@ -171,17 +275,20 @@ function mastery(d){
   if(!ws.length) return '';
   const done=ws.filter(w=>w.status!=='progress').length;
   const cell=w=>{
-    let frac,label,color;
-    if(w.status==='virtuoso'){frac=1;label='Virtuoso';color='#e0a84c';}
-    else if(w.status==='mastery'){frac=(w.marks-M)/(V-M);label='Mastery · '+(V-w.marks)+' to Virtuoso';color='#e0a84c';}
-    else{frac=w.marks/M;label=w.marks+' / '+M;color='#8b8f9a';}
-    return '<div class="wp'+(w.status==='virtuoso'?' vir':'')+'">'+ring(frac,color)+
+    let frac,label,color,cls,tc;
+    if(w.status==='virtuoso'){frac=1;label='Virtuoso · '+w.marks;color='#e0a84c';cls='vir';tc='var(--gold)';}
+    else if(w.status==='mastery'){frac=(w.marks-M)/(V-M);label='Mastery · '+(V-w.marks)+' to Virtuoso';color='#e0a84c';cls='mas';tc='var(--gold)';}
+    else{
+      frac=w.marks/M;label=w.marks+' / '+M;cls='';
+      color=frac>=.75?'#e0a84c':frac>=.4?'#4fb3a1':'#5b8dd9';tc='var(--grid)';
+    }
+    const st=cls?' tint" style="--c:'+tc:'" style="background:var(--panel2);border:1px solid var(--grid)';
+    return '<div class="wp '+cls+st+'">'+ring(frac,color)+
       '<div style="min-width:0"><div class="wn">'+emo(w.emoji)+' '+esc(w.weapon)+'</div><div class="ws">'+label+'</div></div></div>';
   };
   const LIM=12;
-  let h='<div class="card"><div class="sechead">Weapon mastery <small>'+done+' mastered</small></div><div class="mgrid" id="mg">';
-  ws.slice(0,LIM).forEach(w=>{h+=cell(w);});
-  h+='</div>';
+  let h='<div class="card"><div class="sechead" style="--c:var(--gold)">Weapon mastery <small>'+done+' mastered · '+ws.length+' weapons</small></div><div class="mgrid" id="mg">';
+  h+=ws.slice(0,LIM).map(cell).join('')+'</div>';
   if(ws.length>LIM){
     h+='<div style="margin-top:10px"><button class="more" id="mgmore">Show all '+ws.length+' weapons</button></div>';
     setTimeout(()=>{const b=document.getElementById('mgmore');if(b)b.onclick=()=>{document.getElementById('mg').innerHTML=ws.map(cell).join('');b.remove();};},0);
@@ -192,16 +299,16 @@ function mastery(d){
 function feats(d){
   const fs=d.feats||[],hh=d.hundred_handed||{},ops=d.special_ops||[];
   if(!fs.length&&!ops.length&&!hh.done) return '';
-  let h='<div class="card"><div class="sechead">Feats of legend</div><div class="fgrid">';
+  let h='<div class="card"><div class="sechead" style="--c:var(--lav)">Feats of legend</div><div class="fgrid">';
   fs.forEach(f=>{
-    const isHH=f.kind==='hhanded';
-    h+='<div class="fb'+(isHH?' hh':'')+'"><div class="fe">'+emo(f.emoji,'lg')+'</div>'+
-      (isHH?'':'<div class="fc">×'+num(f.count)+'</div>')+'<div class="fl">'+esc(f.label)+'</div></div>';
+    const isHH=f.kind==='hhanded',col=FEAT_C[f.label]||C.wl;
+    h+='<div class="fb tint" style="--c:'+col+'"><div class="fe">'+emo(f.emoji,'lg')+'</div>'+
+      (isHH?'<div class="fc">Complete</div>':'<div class="fc">×'+num(f.count)+'</div>')+'<div class="fl">'+esc(f.label)+'</div></div>';
   });
   ops.forEach(o=>{
     const u=safeUrl(o.link);
-    h+='<div class="fb"><div class="fe">'+emo(o.emoji,'lg')+'</div><div class="fl">'+
-      (u?'<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(o.weapon)+'</a>':esc(o.weapon))+'<br><span class="muted" style="font-size:11px">Special Ops</span></div></div>';
+    h+='<div class="fb tint" style="--c:var(--teal)"><div class="fe">'+emo(o.emoji,'lg')+'</div><div class="fc">Special Ops</div><div class="fl">'+
+      (u?'<a href="'+esc(u)+'" target="_blank" rel="noopener" style="color:inherit">'+esc(o.weapon)+'</a>':esc(o.weapon))+'</div></div>';
   });
   h+='</div>';
   if(hh.total&&!hh.complete){
@@ -218,24 +325,202 @@ function boards(d){
   const chip=p=>{
     const u=safeUrl(p.url),cls='bchip'+(p.place<=3?' p'+p.place:''),tag=u?'a':'span';
     const lead=p.place===1&&p.lead?' title="Leads #2 by '+p.lead+'"':'';
-    return '<'+tag+' class="'+cls+'"'+(u?' href="'+esc(u)+'" target="_blank" rel="noopener"':'')+lead+'><b>#'+p.place+'</b>'+esc(p.board)+'</'+tag+'>';
+    return '<'+tag+' class="'+cls+'" style="--k:'+KIND_C[boardKind(p.board)]+'"'+(u?' href="'+esc(u)+'" target="_blank" rel="noopener"':'')+lead+
+      '><i></i><b>#'+p.place+'</b>'+esc(p.board)+'</'+tag+'>';
   };
   const LIM=24;
-  let h='<div class="card"><div class="sechead">Boards held <small>'+ps.length+' boards · '+firsts+' at #1</small></div><div class="boards" id="bd">';
+  let h='<div class="card"><div class="sechead" style="--c:var(--teal)">Boards held <small>'+ps.length+' boards · '+firsts+' at #1</small></div><div class="boards" id="bd">';
   h+=ps.slice(0,LIM).map(chip).join('')+'</div>';
   if(ps.length>LIM){
     h+='<div style="margin-top:10px"><button class="more" id="bdmore">Show all '+ps.length+'</button></div>';
     setTimeout(()=>{const b=document.getElementById('bdmore');if(b)b.onclick=()=>{document.getElementById('bd').innerHTML=ps.map(chip).join('');b.remove();};},0);
   }
+  h+='<div class="legend"><span style="--k:var(--coral)"><i></i>Weapon</span><span style="--k:var(--teal)"><i></i>Map</span><span style="--k:var(--lav)"><i></i>Feat</span></div>';
   return h+'</div>';
+}
+
+// ── second-pass sections ─────────────────────────────────────────────────────
+const FAC_C={'Agatha':'var(--blue)','Mason':'var(--red)','Tenosia':'var(--gold)'};
+const TILT_C={'Uphill':'var(--blue)','Outmatched':'var(--coral)','Brutal':'var(--red)'};
+const TILT_ORDER=['Uphill','Outmatched','Brutal'];
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function shortDate(ts){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(ts||'');return m?MON[+m[2]-1]+' '+(+m[3]):'';}
+function longDate(ts){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(ts||'');return m?MON[+m[2]-1]+' '+(+m[3])+', '+m[1]:'';}
+function plink(n){return n?'<a class="pname" href="/player/'+encodeURIComponent(n)+'">'+esc(n)+'</a>':'';}
+function linkOpen(u){u=safeUrl(u);return u?' href="'+esc(u)+'" target="_blank" rel="noopener"':'';}
+function pair(a,b){
+  if(a&&b) return '<div class="two">'+a+b+'</div>';
+  return a||b||'';
+}
+
+function form(d){
+  const rs=d.recent||[];
+  if(!rs.length) return '';
+  const pts=rs.slice().reverse();               // oldest -> newest for the chart
+  const W=300,H=72,pad=6;
+  const max=Math.max(1,...pts.map(r=>Math.max(r.td||0,r.k||0)));
+  const x=i=>pts.length<2?W/2:pad+i*(W-2*pad)/(pts.length-1);
+  const y=v=>H-pad-(v||0)/max*(H-2*pad);
+  const line=k=>pts.map((r,i)=>x(i).toFixed(1)+','+y(r[k]).toFixed(1)).join(' ');
+  let svg='<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" aria-hidden="true">';
+  svg+='<polygon fill="#e0a84c1f" points="'+x(0).toFixed(1)+','+(H-pad)+' '+line('td')+' '+x(pts.length-1).toFixed(1)+','+(H-pad)+'"/>';
+  const avg=(d.career||{}).avg_td;
+  if(avg) svg+='<line x1="0" x2="'+W+'" y1="'+y(avg).toFixed(1)+'" y2="'+y(avg).toFixed(1)+'" stroke="#e0a84c66" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>';
+  svg+='<polyline fill="none" stroke="#e2774f" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="'+line('k')+'"/>';
+  svg+='<polyline fill="none" stroke="#e0a84c" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="'+line('td')+'"/></svg>';
+  const row=r=>{
+    const tag=safeUrl(r.link)?'a':'div';
+    const tl=r.tilt?'<span class="tag" style="--c:'+(TILT_C[r.tilt]||'var(--mut)')+'">'+esc(r.tilt)+'</span>'
+      :(r.vip?'<span class="tag" style="--c:var(--mut)">VIP</span>':'<span></span>');
+    return '<'+tag+' class="game"'+linkOpen(r.link)+'><span class="dt">'+shortDate(r.ts)+'</span>'+
+      '<span class="wm">'+esc(r.weapon)+(r.map?' <small>· '+esc(r.map)+'</small>':'')+'</span>'+tl+
+      '<span class="tkd"><b>'+num(r.td)+'</b> / <i>'+num(r.k)+'</i> / <u>'+num(r.d)+'</u></span></'+tag+'>';
+  };
+  return '<div class="card"><div class="sechead" style="--c:var(--gold)">Recent form <small>last '+rs.length+' games</small></div>'+svg+
+    '<div class="slegend"><span style="--c:var(--gold)">Takedowns</span><span style="--c:var(--coral)">Kills</span>'+(avg?'<span style="--c:#e0a84c66">Career avg TD</span>':'')+'</div>'+
+    '<div class="games">'+rs.slice(0,8).map(row).join('')+'</div></div>';
+}
+
+const RIVAL_HEAD='<div class="sechead" style="--c:var(--red)">Rivals</div>';
+function rivalsShell(){return '<div class="card" id="rivals">'+RIVAL_HEAD+'<p class="loading" style="margin:0">Finding rivals…</p></div>';}
+function rivalsHtml(rv){
+  let h=RIVAL_HEAD;
+  const n=rv.nemesis,a=rv.ally;
+  if(n){
+    const m=n.meetings||0,my=m?(n.my_td||0)/m:0,th=m?(n.their_td||0)/m:0,tot=(my+th)||1;
+    h+='<div class="nem tint" style="--c:var(--red)"><div style="flex:1;min-width:0"><div class="lbl">Nemesis</div>'+
+      '<div class="big">'+plink(n.name)+'</div><div class="muted" style="font-size:12px">'+num(m)+' lobbies on opposite sides</div>';
+    if(n.my_td!=null&&m){
+      h+='<div class="vs"><span>You <b style="color:var(--gold)">'+num(my)+'</b></span><div class="vsbar"><span style="width:'+(my/tot*100).toFixed(1)+'%;background:var(--gold)"></span><span style="width:'+(th/tot*100).toFixed(1)+'%;background:var(--red)"></span></div><span><b style="color:var(--red)">'+num(th)+'</b> them</span></div>'+
+        '<div class="muted" style="font-size:11px;margin-top:3px">Average takedowns when you meet</div>';
+    }
+    h+='</div></div>';
+  }
+  if(a){
+    h+='<div class="nem tint" style="--c:var(--teal)"><div style="flex:1;min-width:0"><div class="lbl">Ally</div>'+
+      '<div class="big">'+plink(a.name)+'</div><div class="muted" style="font-size:12px">'+num(a.matches)+' games on the same team</div></div></div>';
+  }
+  const foes=(rv.foes||[]).filter(f=>f&&(!n||f.name!==n.name)).slice(0,5);
+  const allies=(rv.allies||[]).filter(f=>f&&(!a||f.name!==a.name)).slice(0,5);
+  if(foes.length) h+='<div class="muted" style="font-size:11.5px;margin-top:6px">Frequent opponents</div><div class="rlist">'+foes.map(f=>'<span class="chip">'+plink(f.name)+' <small>×'+num(f.meetings)+'</small></span>').join('')+'</div>';
+  if(allies.length) h+='<div class="muted" style="font-size:11.5px;margin-top:10px">Frequent teammates</div><div class="rlist">'+allies.map(f=>'<span class="chip">'+plink(f.name)+' <small>×'+num(f.matches)+'</small></span>').join('')+'</div>';
+  if(!n&&!a&&!foes.length&&!allies.length) h+='<p class="muted" style="margin:0">No shared lobbies on record yet.</p>';
+  return h;
+}
+function loadRivals(){
+  const el=document.getElementById('rivals');
+  if(!el) return;
+  fetch('/lab/profile/rivals?p='+encodeURIComponent(NAME)).then(r=>r.ok?r.json():Promise.reject(r.status))
+    .then(rv=>{el.innerHTML=rivalsHtml(rv||{});})
+    .catch(()=>{el.innerHTML=RIVAL_HEAD+'<p class="muted" style="margin:0">Rivals are unavailable right now.</p>';});
+}
+
+function legendary(d){
+  const gs=d.legendary_games||[];
+  if(!gs.length) return '';
+  const tile=g=>{
+    const col=FEAT_C[g.feat]||C.wl,tag=safeUrl(g.link)?'a':'div';
+    let v,sub;
+    if(g.td||g.k){v='<span class="lv">'+num(g.td)+'</span> TD · <span class="lv">'+num(g.k)+'</span> K';sub=[g.feat,g.map].filter(Boolean).join(' · ');}
+    else{const unit=g.feat==='100 Kills'?'kills':(g.feat==='TUFF'?'margin':'TD');v='<span class="lv">'+num(g.score)+'</span> '+unit;sub=[g.feat,g.weapon].filter(Boolean).join(' · ');}
+    return '<'+tag+' class="leg tint" style="--c:'+col+'"'+linkOpen(g.link)+'>'+emo(g.emoji,'lg')+'<div><div>'+v+'</div><div class="lm">'+esc(sub)+'</div></div></'+tag+'>';
+  };
+  return '<div class="card"><div class="sechead" style="--c:var(--lav)">Legendary games</div><div class="legs">'+gs.map(tile).join('')+'</div></div>';
+}
+
+function activity(d){
+  const a=d.activity||{},days=a.days||{};
+  if(!a.active_days) return '';
+  const today=new Date();today.setUTCHours(0,0,0,0);
+  const start=new Date(today);start.setUTCDate(start.getUTCDate()-364-start.getUTCDay());
+  let cells='',yrRuns=0,yrDays=0;
+  for(const dt=new Date(start);dt<=today;dt.setUTCDate(dt.getUTCDate()+1)){
+    const k=dt.toISOString().slice(0,10),v=days[k]||0;
+    if(v){yrRuns+=v;yrDays++;}
+    const l=v>=6?4:v>=4?3:v>=2?2:v>=1?1:0;
+    cells+='<i'+(l?' class="l'+l+'"':'')+' title="'+longDate(k)+': '+v+' run'+(v===1?'':'s')+'"></i>';
+  }
+  return '<div class="card"><div class="sechead" style="--c:var(--gold)">Activity <small>past year</small></div><div class="heat">'+cells+'</div>'+
+    '<div class="hstats"><div><b>'+num(yrRuns)+'</b>runs this year</div><div><b>'+num(yrDays)+'</b>active days</div>'+
+    '<div><b>'+num(a.longest_streak)+'</b>longest daily streak</div><div><b>'+esc(longDate(a.first))+'</b>first run</div></div></div>';
+}
+
+function arsenal(d){
+  const wu=(d.weapon_usage||[]).slice(0,10);
+  if(!wu.length) return '';
+  const max=Math.max(1,...wu.map(w=>w.runs));
+  let h='<div class="card"><div class="sechead" style="--c:var(--coral)">Arsenal <small>most played</small></div><div class="ars">'+
+    '<div class="arow hd"><span>Weapon</span><span>Runs</span><span class="an">Avg TD</span><span class="an">Best</span></div>';
+  wu.forEach(w=>{
+    h+='<div class="arow"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(w.weapon)+'</span>'+
+      '<span style="display:flex;align-items:center;gap:8px"><span class="ab" style="flex:1"><span style="width:'+(w.runs/max*100).toFixed(1)+'%"></span></span><span style="font-size:11.5px;color:var(--mut);min-width:24px">'+num(w.runs)+'</span></span>'+
+      '<span class="an" style="color:var(--ink)">'+num(w.avg_td,1)+'</span><span class="an">'+num(w.best_td)+'</span></div>';
+  });
+  return h+'</div></div>';
+}
+
+function honours(d){
+  const bs=d.bounties||[],diff=(d.lobby||{}).difficulty||{};
+  const tilts=TILT_ORDER.filter(t=>diff[t]);
+  if(!bs.length&&!tilts.length) return '';
+  let h='<div class="card"><div class="sechead" style="--c:var(--blue)">Honours</div>';
+  if(bs.length){
+    h+='<div class="muted" style="font-size:11.5px;margin-bottom:6px">Bounties completed · '+bs.length+'</div><div class="chips">'+
+      bs.map(b=>'<span class="chip tint" style="--c:'+(b.place===1?'var(--gold)':'var(--blue)')+'">'+emo(b.emoji)+esc(b.name)+(b.place?' <b style="color:var(--c)">#'+b.place+'</b>':'')+'</span>').join('')+'</div>';
+  }
+  if(tilts.length){
+    h+='<div class="muted" style="font-size:11.5px;margin:'+(bs.length?'14px':'0')+' 0 6px">Won against the odds</div><div class="chips">'+
+      tilts.map(t=>'<span class="chip tint" style="--c:'+TILT_C[t]+'"><b style="color:var(--c)">×'+num(diff[t])+'</b> '+esc(t)+'</span>').join('')+'</div>';
+  }
+  return h+'</div>';
+}
+
+function maps(d){
+  const ms=(d.maps||[]).slice(0,12);
+  if(!ms.length) return '';
+  const tile=m=>{
+    const col=FAC_C[m.faction]||'var(--teal)';
+    const best=(v,lk,l)=>{const u=safeUrl(lk);return '<span>'+l+' '+(u?'<a'+linkOpen(lk)+' title="Open the game">'+num(v)+'</a>':'<b>'+num(v)+'</b>')+'</span>';};
+    return '<div class="mp tint" style="--c:'+col+'"><div class="mn"><span>'+esc(m.map)+'</span><small>'+esc(m.faction)+'</small></div>'+
+      '<div class="mr">'+best(m.best_td,m.best_td_link,'TD')+best(m.best_kills,m.best_kills_link,'Kills')+'<span><b>'+num(m.runs)+'</b> runs</span></div></div>';
+  };
+  return '<div class="card"><div class="sechead" style="--c:var(--teal)">Map records <small>personal bests per map</small></div><div class="maps">'+ms.map(tile).join('')+'</div></div>';
+}
+
+function chivgamis(d){
+  const cs=d.chivgamis||[];
+  if(!cs.length) return '';
+  const recent=cs.slice(-18).reverse();
+  return '<div class="card"><div class="sechead" style="--c:var(--lav)">Chivgamis minted <small>'+num(cs.length)+' never-before-seen statlines · <a href="/chivgami">ledger</a></small></div><div class="chips">'+
+    recent.map(c=>{const tag=safeUrl(c.link)?'a':'span';return '<'+tag+' class="cg tint" style="--c:var(--lav)"'+linkOpen(c.link)+' title="'+esc(longDate(c.ts))+'">'+num(c.td)+' / '+num(c.k)+' / '+num(c.d)+'</'+tag+'>';}).join('')+
+    (cs.length>recent.length?'<span class="muted" style="align-self:center;font-size:12px">+'+num(cs.length-recent.length)+' more</span>':'')+'</div></div>';
+}
+
+function peasant(d){
+  const ps=d.peasant_runs||[];
+  if(!ps.length) return '';
+  return '<div class="card"><div class="sechead" style="--c:var(--teal)">Peasant runs</div><div class="chips">'+
+    ps.map(p=>{const tag=safeUrl(p.message_link)?'a':'span';
+      return '<'+tag+' class="cg tint" style="--c:var(--teal)"'+linkOpen(p.message_link)+'>'+esc(p.map||'')+(p.kind==='extraction'?' · extraction':'')+' · <b>'+num(p.score)+'</b></'+tag+'>';}).join('')+'</div></div>';
 }
 
 function render(d){
   document.title=(d.name||NAME)+' — Cigar Lounge';
-  root.innerHTML=hero(d)+strip(d)+bests(d)+mastery(d)+feats(d)+boards(d);
+  root.innerHTML=hero(d)+strip(d)+
+    pair(form(d),rivalsShell())+
+    pair(bests(d),legendary(d))+
+    activity(d)+
+    mastery(d)+
+    pair(arsenal(d),honours(d))+
+    feats(d)+
+    boards(d)+
+    maps(d)+
+    pair(chivgamis(d),peasant(d));
+  loadRivals();
 }
 
 if(!NAME){root.innerHTML='<p class="muted">No player given.</p>';return;}
+setTimeout(()=>{const l=root.querySelector('.loading');if(l)l.textContent='Still building this profile. The first load can take a few seconds…';},6000);
 fetch('/lab/profile?p='+encodeURIComponent(NAME)).then(r=>{
   if(r.status===404) throw new Error('nf');
   if(!r.ok) throw new Error('err');

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Players — Cigar Lounge</title>
+<meta name="description" content="Every registered player in the Cigar Lounge Chivalry 2 community.">
+<meta name="theme-color" content="#22242a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="The Cigar Lounge">
+<meta property="og:title" content="Players — Cigar Lounge">
+<meta property="og:description" content="Every registered player in the Cigar Lounge Chivalry 2 community.">
+<meta property="og:url" content="https://thecigarlounge.app/players">
+<meta property="og:image" content="https://thecigarlounge.app/assets/lounge_banner.jpg">
+<link rel="icon" type="image/png" href="/assets/loungestaticcircle.png">
+<style>
+:root{
+  --bg:#22242a;--panel:#2b2d34;--panel2:#31343c;--ink:#f2f3f5;--mut:#8b8f9a;--grid:#34373f;
+  --gold:#e0a84c;--coral:#e2774f;--teal:#4fb3a1;--blue:#5b8dd9;--lav:#8f9be0;
+}
+*{box-sizing:border-box}
+html{background:var(--bg);min-height:100%}
+body{min-height:100vh;margin:0;background:var(--bg);color:var(--ink);font-family:'Poppins',system-ui,-apple-system,sans-serif;font-size:14px}
+a{color:var(--gold)}
+.clnav{display:flex;align-items:center;gap:4px;max-width:1080px;margin:0 auto;padding:12px 20px 10px;flex-wrap:wrap;
+  position:sticky;top:0;z-index:50;background:#22242aef;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-bottom:1px solid var(--grid)}
+.clnav .brand{font-weight:700;font-size:15px;color:var(--gold);margin-right:12px;letter-spacing:.3px}
+.clnav a{color:var(--mut);text-decoration:none;font-size:13px;padding:7px 14px;border-radius:9px;font-weight:600;transition:background .14s,color .14s}
+.clnav a:hover{color:var(--ink)}
+.clnav a.on{background:var(--gold);color:#241c08}
+.clnav a.joinbtn{margin-left:auto;background:var(--gold);color:#241c08;font-weight:700}
+.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 70px}
+.head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:4px}
+h1{margin:0;font-size:26px}
+.sub{color:var(--mut);font-size:13px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:18px 0 16px}
+.search{flex:1;min-width:220px;background:var(--panel);border:1px solid var(--grid);border-radius:10px;color:var(--ink);font:inherit;padding:10px 14px;outline:none}
+.search:focus{border-color:#e0a84c99}
+.seg{display:inline-flex;background:var(--panel);border:1px solid var(--grid);border-radius:10px;padding:3px;gap:2px}
+.seg button{background:none;border:0;color:var(--mut);font:inherit;font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:7px;cursor:pointer}
+.seg button:hover{color:var(--ink)}
+.seg button.on{background:var(--panel2);color:var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.pc{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--grid);text-decoration:none;color:var(--ink);transition:border-color .15s,transform .15s}
+.pc:hover{border-color:#e0a84c88;transform:translateY(-1px)}
+.av{width:40px;height:40px;border-radius:50%;flex:none;padding:2px;background:var(--c)}
+.av span{width:100%;height:100%;border-radius:50%;background:var(--panel);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:var(--c)}
+.pn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pm{font-size:11.5px;color:var(--mut);margin-top:2px}
+.pm b{color:var(--ink);font-weight:600}
+.rk{margin-left:auto;font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
+.pc.top .rk{color:var(--gold);font-weight:700}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--teal);margin-right:4px;vertical-align:1px}
+.empty{color:var(--mut);padding:30px 0;text-align:center}
+.loading{animation:pulse 1.4s ease-in-out infinite;color:var(--mut)}
+@keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<link rel="stylesheet" href="/assets/motion.css?v=2">
+<link rel="stylesheet" href="/assets/nav.css?v=1">
+<script src="/assets/motion.js?v=1" defer></script>
+</head>
+<body>
+<nav class="clnav"><a href="/" class="brand">Cigar Lounge</a><a href="/hof#current">Current Season</a><a href="/hof">Hall of Fame</a><a href="/players" class="on">Players</a><div class="navdd"><button type="button" class="ddtop" aria-haspopup="true" onclick="this.parentNode.classList.toggle('open')">Stats Lab <span class="caret">▼</span></button><div class="ddmenu"><a href="/lab">Stats Lab<small>Explore every run</small></a><a href="/chivgami">Chivgami<small>Statlines never posted before</small></a></div></div><a class="joinbtn" href="/join" target="_blank" rel="noopener">Apply to join</a></nav>
+<script>document.addEventListener('click',e=>{document.querySelectorAll('.navdd.open').forEach(d=>{if(!d.contains(e.target))d.classList.remove('open')})});</script>
+<div class="wrap">
+  <div class="head"><h1>Players</h1><span class="sub" id="sub">The lounge registry</span></div>
+  <div class="tools">
+    <input class="search" id="q" type="search" placeholder="Search by name" autocomplete="off" aria-label="Search players">
+    <div class="seg" id="sort" role="group" aria-label="Sort players">
+      <button data-s="marks" class="on">Most marks</button><button data-s="runs">Most runs</button><button data-s="recent">Recently active</button><button data-s="az">A–Z</button>
+    </div>
+  </div>
+  <div id="list"><p class="loading">Loading players…</p></div>
+</div>
+<script>
+(function(){
+const list=document.getElementById('list'),q=document.getElementById('q'),sub=document.getElementById('sub');
+const COLS=['var(--gold)','var(--coral)','var(--teal)','var(--blue)','var(--lav)'];
+let ALL=[],SORT='marks';
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function hue(n){let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))>>>0;return COLS[h%COLS.length];}
+function ago(d){
+  if(!d) return '';
+  const t=Date.parse(d+'T00:00:00Z');if(isNaN(t)) return '';
+  const days=Math.floor((Date.now()-t)/864e5);
+  if(days<=0) return 'today';if(days===1) return 'yesterday';if(days<30) return days+'d ago';
+  if(days<365) return Math.floor(days/30)+'mo ago';return Math.floor(days/365)+'y ago';
+}
+function card(p,i){
+  const ini=p.name.split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
+  const recent=p.last&&(Date.now()-Date.parse(p.last+'T00:00:00Z'))<14*864e5;
+  const rank=SORT==='marks'||SORT==='runs'?'#'+(i+1):'';
+  return '<a class="pc'+(i<3&&rank?' top':'')+'" href="/player/'+encodeURIComponent(p.name)+'" style="--c:'+hue(p.name)+'">'+
+    '<div class="av"><span>'+esc(ini)+'</span></div><div style="min-width:0"><div class="pn">'+esc(p.name)+'</div>'+
+    '<div class="pm"><b>'+p.marks.toLocaleString()+'</b> marks · <b>'+p.runs.toLocaleString()+'</b> runs</div>'+
+    (p.last?'<div class="pm">'+(recent?'<span class="dot"></span>':'')+'active '+esc(ago(p.last))+'</div>':'')+
+    '</div><span class="rk">'+rank+'</span></a>';
+}
+function draw(){
+  const term=q.value.trim().toLowerCase();
+  let ps=ALL.slice();
+  const by={marks:(a,b)=>b.marks-a.marks||b.runs-a.runs,runs:(a,b)=>b.runs-a.runs||b.marks-a.marks,
+            recent:(a,b)=>(b.last||'').localeCompare(a.last||''),az:(a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})};
+  ps.sort(by[SORT]);
+  // rank is computed on the full sorted list so searching keeps each player's real position
+  const ranked=ps.map((p,i)=>[p,i]);
+  const shown=term?ranked.filter(([p])=>p.name.toLowerCase().includes(term)):ranked;
+  list.innerHTML=shown.length?'<div class="grid">'+shown.map(([p,i])=>card(p,i)).join('')+'</div>'
+    :'<div class="empty">No player matches “'+esc(q.value)+'”.</div>';
+}
+document.getElementById('sort').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b) return;
+  SORT=b.dataset.s;document.querySelectorAll('#sort button').forEach(x=>x.classList.toggle('on',x===b));draw();
+});
+q.addEventListener('input',draw);
+fetch('/players/data').then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{
+  ALL=(d.players||[]).filter(p=>p.runs>0||p.marks>0);
+  const active=ALL.filter(p=>p.last&&(Date.now()-Date.parse(p.last+'T00:00:00Z'))<30*864e5).length;
+  sub.textContent=ALL.length+' registered players · '+active+' active in the last 30 days';
+  draw();
+}).catch(()=>{list.innerHTML='<div class="empty">Couldn\'t load the player list. Try again in a moment.</div>';});
+})();
+</script>
+</body>
+</html>

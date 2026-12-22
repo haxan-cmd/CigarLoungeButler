@@ -1734,21 +1734,9 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
         _titles = []
 
     rows = _prof.own_rows(subs, key, ident)
-    rivals = None
-    try:
-        from utils.rivalry_service import rivalries_for
-        _rv = await rivalries_for(key, subs)
-
-        def _pub(e, *fields):
-            return {f: e.get(f) for f in ('name',) + fields} if e else None
-        rivals = {
-            'nemesis': _pub(_rv.get('nemesis'), 'meetings', 'my_td', 'my_k', 'their_td', 'their_k'),
-            'ally': _pub(_rv.get('ally'), 'matches'),
-            'foes': [_pub(e, 'meetings') for e in (_rv.get('foes') or [])[:5]],
-            'allies': [_pub(e, 'matches') for e in (_rv.get('allies') or [])[:5]],
-        }
-    except Exception as _rve:
-        print(f"[PROFILE] rivalries error: {_rve}")
+    # Rivalries are deliberately NOT built here: the roster engine fuzzy-matches every
+    # stored lobby roster and is far too slow for the main profile request. They'll be
+    # served by a separate, lazily-fetched endpoint in the second pass.
 
     peasant = []
     try:
@@ -1788,8 +1776,25 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
         'recent': _prof.recent_form(rows, 15),
         'activity': _prof.activity(rows),
         'chivgamis': _prof.player_chivgamis(subs, key, ident),
-        'rivals': rivals,
         'peasant_runs': peasant,
+    }
+
+
+async def build_rivals_payload(discord_id, subs=None):
+    """Web profile rivals (lazy-loaded, separate from build_profile_payload because the
+    roster engine is slow). Goes through rivalry_service, like every rivalry caller.
+    Names + counts only: the engine's keys are discord ids and are dropped here."""
+    from utils.rivalry_service import rivalries_for
+    rv = await rivalries_for(str(discord_id), subs) or {}
+
+    def _pub(e, *fields):
+        return {f: e.get(f) for f in ('name',) + fields} if e else None
+    return {
+        'nemesis': _pub(rv.get('nemesis'), 'meetings', 'my_td', 'my_k', 'their_td', 'their_k'),
+        'ally': _pub(rv.get('ally'), 'matches'),
+        'foes': [_pub(e, 'meetings', 'my_td', 'my_k', 'their_td', 'their_k')
+                 for e in (rv.get('foes') or [])[:6]],
+        'allies': [_pub(e, 'matches') for e in (rv.get('allies') or [])[:6]],
     }
 
 
