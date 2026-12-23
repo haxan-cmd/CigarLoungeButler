@@ -173,3 +173,28 @@ def test_map_usage_compares_each_map_and_side_with_everyone_else():
     assert (a['faction'], a['side'], a['runs'], a['vs_td'], a['vs_kills']) == ('Agatha', 'Attack', 5, 10, 10)
     assert b['runs'] == 3 and b['avg_td'] == 90 and b['vs_td'] is None                 # thin sample
     assert P.map_usage([], {}) == [] and P.map_usage(mine)[0]['vs_td'] is None
+
+
+def test_vip_runs_count_in_totals_but_not_averages():
+    def vip(*a, **k):
+        r = row(*a, **k)
+        r[10] = 'Yes'
+        return r
+    mine = [row(str(i), 'Alpha', '1', td=100, k=50) for i in range(20)] + [vip('v', 'Alpha', '1', td=300, k=200)]
+    c = P.career_stats(mine)
+    assert (c['games'], c['avg_td'], c['avg_kills'], c['total_td'], c['total_kills']) == (20, 100, 50, 2300, 1200)
+    others = [row(str(i), 'Bravo', '2', td=110, k=50) for i in range(20)]
+    boosted = [vip(str(i), 'Bravo', '2', td=400, k=300) for i in range(9)]
+    subs = mine + others + boosted
+    assert P.lounge_percentiles(subs, '1', IDENT)['avg_td']['rank'] == 2
+    w = P.weapon_usage(mine, P.lounge_weapon_totals(subs))[0]
+    assert (w['runs'], w['avg_td'], w['vs_lounge']) == (21, 100, -10)
+    m = P.map_usage(mine, P.lounge_map_totals(subs))[0]
+    assert (m['runs'], m['avg_td'], m['vs_td']) == (21, 100, -10)
+    # someone with only VIP runs: totals and run counts, no averages
+    solo = boosted[:3]
+    assert P.career_stats(solo)['avg_td'] is None and P.career_stats(solo)['total_td'] == 1200
+    m = P.map_usage(solo, {})[0]
+    assert m['runs'] == 3 and m['avg_td'] is None and P.weapon_usage(solo, {})[0]['runs'] == 3
+    # 20 runs to be ranked means 20 that count
+    assert P.lounge_percentiles(mine[1:], '1', IDENT)['avg_td'] is None

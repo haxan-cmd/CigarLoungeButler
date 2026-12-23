@@ -8,11 +8,14 @@ the async orchestration lives in cogs.registry.build_profile_payload.
 
 Exclusions follow the rest of the bot: Resubmit / Unlisted rows are left out of
 averages, records, form, activity and chivgamis (see aggregates._excluded).
+VIP runs count toward totals, records and run counts, but not toward any average or lounge
+rank: the extra kills inflate them (the boards' ratings leave VIP out for the same reason).
 """
 import math
 from collections import defaultdict
 from datetime import date, timedelta
 
+from utils.parsing import is_vip
 from utils.tilt import orientation
 
 _TS, _NAME, _DID, _WEAPON, _SUB, _MAP, _FACTION = 0, 1, 2, 3, 4, 5, 6
@@ -72,6 +75,10 @@ def excluded(row):
     return 'unlisted' in feats or 'resubmit' in feats
 
 
+def _vip(row):
+    return is_vip(_s(_col(row, _VIP)))
+
+
 def _key(row, identity):
     return identity.resolve(_s(_col(row, _NAME)), _s(_col(row, _DID)))[0]
 
@@ -96,9 +103,10 @@ _SPARSE = {'avg_score': 'score_runs', 'team_top': 'team_runs'}
 
 class _Acc:
     __slots__ = ('games', 'td', 'k', 'd', 'ks', 'ks_n', 'wl', 'wl_n', 'ltd', 'lk',
-                 'sc', 'sc_n', 'top', 'top_n')
+                 'sc', 'sc_n', 'top', 'top_n', 'all_td', 'all_k')
 
     def __init__(self):
+        self.all_td = self.all_k = 0
         self.sc = self.sc_n = self.top = self.top_n = 0
         self.games = self.td = self.k = self.d = 0
         self.ks = self.wl = 0.0
@@ -108,6 +116,10 @@ class _Acc:
     def add(self, row):
         td, k, d = _i(_col(row, _TD)), _i(_col(row, _K)), _i(_col(row, _D))
         if td is None or k is None:
+            return
+        self.all_td += td
+        self.all_k += k
+        if _vip(row):
             return
         self.games += 1
         self.td += td
@@ -135,7 +147,8 @@ class _Acc:
     def result(self):
         g = self.games
         if not g:
-            return {s: None for s in _STATS} | {'games': 0}
+            return {s: None for s in _STATS} | {'games': 0, 'total_td': self.all_td,
+                                                'total_kills': self.all_k}
         return {
             'games': g,
             'avg_td': round(self.td / g, 1),
@@ -145,8 +158,8 @@ class _Acc:
             'kill_share': round(self.ks / self.ks_n, 1) if self.ks_n else None,
             'warlord': round(self.wl / self.wl_n, 1) if self.wl_n else None,
             'lethality': round(self.lk / self.ltd * 100, 1) if self.ltd else None,
-            'total_td': self.td,
-            'total_kills': self.k,
+            'total_td': self.all_td,
+            'total_kills': self.all_k,
             'avg_score': round(self.sc / self.sc_n) if self.sc_n else None,
             'score_runs': self.sc_n,
             # % of games with the most takedowns on their own side
@@ -157,7 +170,7 @@ class _Acc:
 
 
 def career_stats(rows):
-    """Averages over a player's listed runs."""
+    """Averages over a player's listed non-VIP runs (`games`), and totals over all of them."""
     acc = _Acc()
     for r in rows:
         acc.add(r)
@@ -175,11 +188,11 @@ def lounge_results(subs, identity):
 
 
 def lounge_weapon_totals(subs):
-    """{weapon: (takedowns, runs)} over every listed run, for weapon_usage's comparison."""
+    """{weapon: (takedowns, runs)} over every listed non-VIP run, for weapon_usage's comparison."""
     out = defaultdict(lambda: [0, 0])
     for r in subs:
         td = _i(_col(r, _TD))
-        if td is None or _i(_col(r, _K)) is None or len(r) <= _D or excluded(r):
+        if td is None or _i(_col(r, _K)) is None or len(r) <= _D or excluded(r) or _vip(r):
             continue
         t = out[_s(_col(r, _WEAPON))]
         t[0] += td
@@ -230,10 +243,11 @@ def weapon_usage(rows, lounge=None, min_runs=5, min_others=10):
         tds = [_i(r[_TD]) for r in rs if _i(r[_TD]) is not None]
         vs = None
         if lounge and st['games'] >= min_runs:
-            others_td, others_n = (a - b for a, b in zip(lounge.get(w, (0, 0)), (st['total_td'], st['games'])))
+            my_td, my_n = lounge_weapon_totals(rs)[w]
+            others_td, others_n = (a - b for a, b in zip(lounge.get(w, (0, 0)), (my_td, my_n)))
             if others_n >= min_others:
-                vs = round(st['total_td'] / st['games'] - others_td / others_n, 1)
-        out.append({'weapon': w, 'runs': st['games'], 'avg_td': st['avg_td'], 'vs_lounge': vs,
+                vs = round(my_td / my_n - others_td / others_n, 1)
+        out.append({'weapon': w, 'runs': len(rs), 'avg_td': st['avg_td'], 'vs_lounge': vs,
                     'avg_kills': st['avg_kills'], 'best_td': max(tds) if tds else None})
     out.sort(key=lambda x: (-x['runs'], x['weapon']))
     return out
@@ -245,11 +259,11 @@ def _map_key(row):
 
 
 def lounge_map_totals(subs):
-    """{(map, faction): (runs, takedowns, kills)} over every listed run, for map_usage."""
+    """{(map, faction): (runs, takedowns, kills)} over every listed non-VIP run, for map_usage."""
     out = defaultdict(lambda: [0, 0, 0])
     for r in subs:
         td, k, key = _i(_col(r, _TD)), _i(_col(r, _K)), _map_key(r)
-        if td is None or k is None or not key or len(r) <= _D or excluded(r):
+        if td is None or k is None or not key or len(r) <= _D or excluded(r) or _vip(r):
             continue
         for i, v in enumerate((1, td, k)):
             out[key][i] += v
@@ -261,17 +275,23 @@ def map_usage(rows, lounge=None, min_runs=5, min_others=10):
     holds the same numbers per faction, plus which side it plays ('Attack'/'Defense'/None).
     vs_*: the average minus everyone ELSE's on that map (or map + faction), given
     lounge_map_totals(). None on a thin sample from either side, as in weapon_usage."""
-    mine, everyone = defaultdict(dict), defaultdict(dict)
+    mine, everyone, played = defaultdict(dict), defaultdict(dict), defaultdict(int)
+    for r in rows:
+        key = _map_key(r)
+        if key:
+            played[key] += 1
+            mine[key[0]][key[1]] = (0, 0, 0)
     for (m, f), t in lounge_map_totals(rows).items():
         mine[m][f] = t
     for (m, f), t in (lounge or {}).items():
         everyone[m][f] = t
 
-    def stats(own, total):
+    def stats(own, total, runs):
         n, td, k = own
         o_n, o_td, o_k = (a - b for a, b in zip(total, own))
         fair = n >= min_runs and o_n >= min_others
-        return {'runs': n, 'avg_td': round(td / n, 1), 'avg_kills': round(k / n, 1),
+        return {'runs': runs, 'avg_td': round(td / n, 1) if n else None,
+                'avg_kills': round(k / n, 1) if n else None,
                 'vs_td': round(td / n - o_td / o_n, 1) if fair else None,
                 'vs_kills': round(k / n - o_k / o_n, 1) if fair else None}
 
@@ -280,10 +300,11 @@ def map_usage(rows, lounge=None, min_runs=5, min_others=10):
 
     out = []
     for m, by in mine.items():
-        sides = [{'faction': f, 'side': orientation(m, f), **stats(t, everyone[m].get(f, (0, 0, 0)))}
+        sides = [{'faction': f, 'side': orientation(m, f), **stats(t, everyone[m].get(f, (0, 0, 0)), played[m, f])}
                  for f, t in by.items()]
         sides.sort(key=lambda x: (-x['runs'], x['faction']))
-        out.append({'map': m, **stats(add(by.values()), add(everyone[m].values())), 'sides': sides})
+        out.append({'map': m, **stats(add(by.values()), add(everyone[m].values()),
+                                       sum(played[m, f] for f in by)), 'sides': sides})
     return sorted(out, key=lambda x: (-x['runs'], x['map']))
 
 

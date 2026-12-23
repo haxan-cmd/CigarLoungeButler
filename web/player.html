@@ -282,7 +282,7 @@ function strip(d){
     if(c[k]==null) return;
     const pc=p[k];
     const need=d.rank_min||20,have=k==='avg_score'?c.score_runs:k==='team_top'?c.team_runs:c.games;
-    let pt='<div class="p" title="Stats are ranked against the lounge from '+need+' runs"><span>'+(have<need?'Ranked at '+need+' runs':'&nbsp;')+'</span></div><div class="meter"></div>';
+    let pt='<div class="p" title="Stats are ranked against the lounge from '+need+' runs"><span>'+(have<need?'Ranked at '+need+' non-VIP runs':'&nbsp;')+'</span></div><div class="meter"></div>';
     if(pc&&pc.top_pct!=null){
       const fill=Math.max(4,100-pc.top_pct+1);
       // Lower half counts from the other end, so last place isn't shown as "top 100%".
@@ -294,7 +294,7 @@ function strip(d){
     const href='/lab?view=ranking&stat='+(LAB[k]||k)+'&hl='+encodeURIComponent(d.name||NAME);
     h+='<a class="stat" href="'+esc(href)+'" style="--c:'+col+'" title="'+esc((tip?tip+'. ':'')+'See the full ranking')+'"><div class="l">'+l+(from?'<small>'+from+'</small>':'')+'</div><div class="v">'+num(c[k],dp)+suf+'</div>'+pt+'</a>';
   });
-  return h+'</div>';
+  return h+'</div><div class="muted" style="font-size:11.5px;margin:-4px 2px 14px">Averages and ranks leave out VIP runs.</div>';
 }
 
 function bests(d){

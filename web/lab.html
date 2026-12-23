@@ -1013,7 +1013,8 @@ function renderRanking(){
       players.push({name:nm||did, value:mk, n:mk});
     }
   } else if(_mode==='avg'){
-    players=rkAverage(rows,stat,rkMin());
+    // VIP runs inflate averages, so they only count here if the VIP filter asks for them.
+    players=rkAverage(state.filters.vip?rows:rows.filter(r=>r[IDX.vip]!=='VIP'),stat,rkMin());
   } else {
     const agg={};
     for(const r of rows){
@@ -1033,6 +1034,7 @@ function renderRanking(){
     const _lab=stat==='team_top'?'Top of the team %':LABELS[stat];
     head='Player ranking \u00b7 '+_lab;
     sub=(stat==='team_top'?'Share of games with the most takedowns on their own side':_lab)+' \u00b7 '+(_mode==='total'?'total (sum)':stat==='kd'?'total kills / total deaths':stat==='lethality'?'total kills / total takedowns':stat==='team_top'?'games where the team was read':'per-player average')+' \u00b7 '+players.length+' players (min '+rkMin()+' run'+(rkMin()===1?'':'s')+')';
+    if(_mode!=='total'&&!state.filters.vip) sub+=' \u00b7 VIP runs left out';
     if(isTilt) sub+=' \u00b7 higher = easier lobbies (your team outkilled), lower/negative = harder (outmatched)';
   }
   card.innerHTML='<h3>'+esc(head)+'</h3><div style="color:#8b8f9a;font-size:12px;margin:-4px 0 10px">'+esc(sub)+'</div>';

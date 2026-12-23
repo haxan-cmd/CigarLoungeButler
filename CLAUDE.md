@@ -253,7 +253,8 @@ Sheets era). Cogs index into them positionally. Key maps:
   reset), never `get_all_submissions()`, or old runs refill them. Career numbers (marks, PBs)
   read live + archived rows (`registry._career_board_rows` / `db.get_career_board_rows`).
   Feat boards never reset.
-- Lounge ranks need `profile.RANK_MIN_RUNS` runs (20); `RK_MIN` in lab.html is the same number.
+- Profile and Stats Lab averages/ranks leave VIP runs out; totals, records and run counts keep them.
+- Lounge ranks need `profile.RANK_MIN_RUNS` non-VIP runs (20); `RK_MIN` in lab.html is the same number.
 - Title holders (Grand Marshal / Weapons Master / Campaign Master) and board counts come
   ONLY from `favourites.calculate_butler_stats`. The card and `/playerstats` once re-derived
   them with their own rules and showed the titles on the wrong player.

@@ -15,7 +15,7 @@ def test_profile_payload(monkeypatch):
             p = await reg.build_profile_payload("P2", "2")
             json.dumps(p)
             want = await c.fetchrow(
-                "SELECT SUM(takedowns) td, ROUND(AVG(score)) s, MAX(score) best FROM submissions WHERE discord_id='2'")
+                "SELECT SUM(takedowns) td, ROUND(AVG(score) FILTER (WHERE NOT vip)) s, MAX(score) best FROM submissions WHERE discord_id='2'")
             assert p["career"]["total_td"] == want["td"]
             assert p["career"]["avg_score"] == int(want["s"]) and p["percentiles"]["avg_score"]["of"] == 15
             assert p["best_score"]["value"] == want["best"]
