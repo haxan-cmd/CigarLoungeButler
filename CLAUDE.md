@@ -72,7 +72,7 @@ work (bounty credit, board placement) runs AFTER it in detached tasks. A restart
   it exists; after a restart `recovery.RunButtons` rebuilds the state. Don't change the ids.
 - During a deploy the old and new copies are BOTH connected and both get every event. Once
   shutting down, the old one drops new messages and commands (`ButlerBot.dispatch`).
-- `index_posts['bot_status']` = the one "Down for maintenance" / "Back up" line in the
+- `index_posts['bot_status']` = the one "Restarting for an update" / "Updated and back up" line in the
   submissions channel. The dying copy posts down, the new copy replaces it with up.
 - `index_posts['submit_watermark']` = last scorecard prompted; on_ready prompts newer ones.
 - `BountyCog._credit_heal` (every 5 min) calls `bounty.heal_missed_credits`: first pass after

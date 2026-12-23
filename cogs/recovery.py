@@ -4,7 +4,7 @@ cogs/recovery.py — nothing about a submission may depend on one bot process st
   * Buttons   Submit Run / Dismiss / Edit keep working after a restart (fixed custom_ids,
               state rebuilt from the message or the DB). Dead pickers say what to press.
   * Catch-up  Scorecards posted while the bot was down get their prompt on the next boot.
-  * Status    "Down for maintenance" / "Back up" in the submissions channel around a restart.
+  * Status    "Restarting for an update" / "Updated and back up" in the submissions channel around a restart.
   * Repair    A run is saved with finished=FALSE. If its boards, card or post were cut off,
               the loop here finishes it through the same rebuild the Edit button uses.
 
@@ -67,16 +67,16 @@ async def _original(message):
 # pointer lives in index_posts because the copy that says "back up" is a different process.
 
 _STATUS = 'bot_status'
-DOWN_TEXT = ("\U0001f527 **Down for maintenance.** Back in about a minute. You can still post your "
+DOWN_TEXT = ("\U0001f527 **Restarting for an update.** Back in a few seconds. You can still post your "
              "scorecard, I'll pick it up when I return.")
-UP_TEXT = "\u2705 **Back up.** Carry on."
+UP_TEXT = "\u2705 **Updated and back up.** Carry on."
 
 
 async def _set_status(bot, state, text):
     channel = (bot.get_channel(config.SUBMISSIONS_CHANNEL_ID)
                or await bot.fetch_channel(config.SUBMISSIONS_CHANNEL_ID))
     old = next((p[2] for p in await _db.get_all_index_posts() if p[0] == _STATUS), '')
-    message = await channel.send(text, silent=True)
+    message = await channel.send(text)
     await _db.upsert_index_post(_STATUS, state, str(message.id))
     if old:
         try:
