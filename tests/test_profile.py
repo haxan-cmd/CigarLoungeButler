@@ -148,3 +148,14 @@ def test_website_ranking_uses_the_same_minimum():
     import pathlib, re
     page = (pathlib.Path(__file__).parent.parent / 'web' / 'lab.html').read_text(encoding='utf-8')
     assert int(re.search(r'const RK_MIN=(\d+)', page).group(1)) == P.RANK_MIN_RUNS
+
+
+def test_name_links_sends_old_names_to_the_registered_player():
+    players = [['1', 'Semen Demon'], ['2', 'Klein Main'], ['', 'NoId']]
+    board = [['Mallet', 'Peon', '1'], ['Mallet', 'Squanto', ''], ['Mallet', 'Gone', '99'],
+             ['Mallet', 'Klein', ''], ['Mallet', 'NoId', '1']]
+    links = P.name_links(players, {'klein': '2'}, [], board)
+    assert links['peon'] == 'Semen Demon'
+    assert links['klein'] == 'Klein Main'          # no id on the row, known by in-game name
+    assert links['noid'] == 'NoId'                 # a registry name is never re-pointed
+    assert 'squanto' not in links and 'gone' not in links

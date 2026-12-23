@@ -434,10 +434,10 @@ function rivalsHtml(rv){
   if(!n&&!a&&!foes.length&&!allies.length) h+='<p class="muted" style="margin:0">No shared lobbies on record yet.</p>';
   return h;
 }
-function loadRivals(){
+function loadRivals(name){
   const el=document.getElementById('rivals');
   if(!el) return;
-  fetch('/lab/profile/rivals?p='+encodeURIComponent(NAME)).then(r=>r.ok?r.json():Promise.reject(r.status))
+  fetch('/lab/profile/rivals?p='+encodeURIComponent(name)).then(r=>r.ok?r.json():Promise.reject(r.status))
     .then(rv=>{el.innerHTML=rivalsHtml(rv||{});})
     .catch(()=>{el.innerHTML=RIVAL_HEAD+'<p class="muted" style="margin:0">Rivals are unavailable right now.</p>';});
 }
@@ -561,7 +561,7 @@ function render(d){
     maps(d)+
     pair(chivgamis(d),peasant(d));
   const heat=root.querySelector('.heat');if(heat) heat.scrollLeft=heat.scrollWidth;   // phones: start at the latest weeks
-  loadRivals();
+  loadRivals(d.name||NAME);
 }
 
 if(!NAME){root.innerHTML='<p class="muted">No player given.</p>';return;}

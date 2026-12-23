@@ -238,7 +238,9 @@ Sheets era). Cogs index into them positionally. Key maps:
   `/lab`, `/chivgami`, `/join`. The nav markup is repeated in each page (Stats Lab is a
   dropdown holding Lab + Chivgami); its dropdown styles live in `assets/nav.css`, so a nav
   change means editing every page's `<nav class="clnav">`. Player names site-wide link to
-  `/player/<name>`. The profile's stat tiles link to `/lab?view=ranking&stat=..&hl=<name>`, whose
+  `/player/<name>` (in lab.html always through `plink()`; `profile.name_links` maps old board names to
+  the registry name). The Lab's old player cards (`?card=`, `view=players`, `/lab/card`) are gone and
+  redirect. The profile's stat tiles link to `/lab?view=ranking&stat=..&hl=<name>`, whose
   averages (`rkAverage` in lab.html) must keep the same formulas, rounding and min-run rule as
   `utils/profile.py`, or the tile and the ranking disagree. The heavy JSON routes are wrapped in `_swr` (bot.py): visitors get the
   last built copy at once and a rebuild runs behind them; `_warm_web` pre-builds the main

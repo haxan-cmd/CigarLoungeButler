@@ -19,6 +19,28 @@ _TS, _NAME, _DID, _WEAPON, _SUB, _MAP, _FACTION = 0, 1, 2, 3, 4, 5, 6
 _TD, _K, _D, _VIP, _FEATS, _LINK = 7, 8, 9, 10, 11, 12
 _KS, _TEAM_NEXT, _SCORE = 20, 22, 24     # _TEAM_NEXT: best teammate's takedowns
 
+def name_links(players, name_to_id, *row_sets):
+    """{lowercased name: registry name} for every registry name plus every name used in the
+    given run/board rows (name at 1, id at 2). Boards keep the name a run was posted under,
+    so an old name has to lead to the profile the player has now. Names with no registered
+    player behind them are left out: they have no profile to open."""
+    by_id, out = {}, {}
+    for p in players:
+        did, nm = _s(p[0]), _s(p[1]) if len(p) > 1 else ''
+        if nm:
+            out.setdefault(nm.lower(), nm)
+            if did:
+                by_id[did] = nm
+    for rows in row_sets:
+        for r in rows:
+            nm = _s(r[1]).lower() if len(r) > 2 else ''
+            if nm and nm not in out:
+                real = by_id.get(_s(r[2]) or name_to_id.get(nm, ''))
+                if real:
+                    out[nm] = real
+    return out
+
+
 _TILT_TAGS = ('Uphill', 'Outmatched', 'Brutal')
 
 

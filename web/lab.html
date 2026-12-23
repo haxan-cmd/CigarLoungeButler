@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cigar Lounge — Stats Lab</title>
-<meta name="description" content="Live weapon &amp; map leaderboards, records, player cards and advanced stats for the Cigar Lounge Chivalry 2 community.">
+<meta name="description" content="Live weapon &amp; map leaderboards, records, rankings and advanced stats for the Cigar Lounge Chivalry 2 community.">
 <meta name="theme-color" content="#22242a">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="The Cigar Lounge">
 <meta property="og:title" content="Cigar Lounge — Stats Lab">
-<meta property="og:description" content="Live weapon &amp; map leaderboards, records, player cards and advanced stats for the Cigar Lounge Chivalry 2 community.">
+<meta property="og:description" content="Live weapon &amp; map leaderboards, records, rankings and advanced stats for the Cigar Lounge Chivalry 2 community.">
 <meta property="og:url" content="https://thecigarlounge.app/lab">
 <meta property="og:image" content="https://thecigarlounge.app/assets/lounge_banner.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Cigar Lounge — Stats Lab">
-<meta name="twitter:description" content="Live leaderboards, records and player cards for the Cigar Lounge Chivalry 2 community.">
+<meta name="twitter:description" content="Live leaderboards, records and rankings for the Cigar Lounge Chivalry 2 community.">
 <meta name="twitter:image" content="https://thecigarlounge.app/assets/lounge_banner.jpg">
 <link rel="icon" type="image/png" href="/assets/loungestaticcircle.png">
 <style>
@@ -57,7 +57,7 @@ select:focus,input:focus{outline:1px solid var(--gold)}
 .tabs{display:flex;flex-direction:column;margin-bottom:12px}
 .tabrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--grid)}
 .tabrow:last-child{border-bottom:none}
-.tab{padding:8px 15px;font-size:13px;cursor:pointer;color:var(--mut);background:var(--panel2);border:1px solid var(--grid);border-radius:9px;font-family:inherit}
+.tab{text-decoration:none;padding:8px 15px;font-size:13px;cursor:pointer;color:var(--mut);background:var(--panel2);border:1px solid var(--grid);border-radius:9px;font-family:inherit}
 .tab:hover{color:var(--ink);border-color:var(--gold)}
 .tab.on{background:var(--gold);color:#241c08;font-weight:700;border-color:var(--gold)}
 .tablabel{font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:var(--mut);font-weight:700;min-width:104px;flex:none;align-self:center}
@@ -65,7 +65,7 @@ select:focus,input:focus{outline:1px solid var(--gold)}
 .rkrow{display:flex;align-items:center;gap:8px;margin:1px 0;padding:3px 6px;border-radius:6px;transition:background .1s}
 .rkrow:hover{background:var(--panel2)}
 .rk{width:28px;text-align:right;color:var(--mut);font-size:12px;flex:none;font-variant-numeric:tabular-nums}
-.rknm{width:120px;font-size:12px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.rknm{width:120px;font-size:12px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rkval{width:56px;text-align:right;font-size:12px;flex:none;font-variant-numeric:tabular-nums}
 .rkrow.top .rknm{color:var(--gold);font-weight:600}
 .rkrow.top .rk{color:var(--gold)}
@@ -113,31 +113,11 @@ canvas{display:block;width:100%;border-radius:8px}
 .brow.top .pl{color:var(--gold);font-weight:700}
 .bhead{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;margin-bottom:2px}
 .bsub{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 6px}
-.pl{color:#c9ccd3;cursor:pointer}
+.pl{color:#c9ccd3}
 .pl:hover{color:var(--gold)}
 .wimg{height:1.7em;width:auto;vertical-align:-0.45em;margin-right:7px}
 .bspacer{display:block;width:100%;max-width:520px;margin:0 auto;opacity:.85}
 .facsec{border-left:3px solid var(--grid);padding-left:12px;margin:18px 0 2px}
-.pcard{max-width:660px}
-.playergrid{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px;max-height:230px;overflow-y:auto}
-.pchip{padding:6px 12px;background:var(--panel);border:1px solid var(--grid);border-radius:20px;font-size:13px;cursor:pointer;color:#c9ccd3;white-space:nowrap;transition:border-color .12s,color .12s,background .12s}
-.pchip:hover{border-color:var(--gold);color:var(--ink)}
-.pchip.on{background:var(--gold);color:#241c08;border-color:var(--gold);font-weight:700}
-.cardtitle{font-size:22px;font-weight:700;display:flex;align-items:center;gap:8px;margin-bottom:2px}
-.spkblock{margin:10px 0 4px;padding:10px 12px;background:var(--panel2);border:1px solid var(--grid);border-radius:10px}
-.spkhd{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
-.spkrow{display:flex;align-items:center;gap:12px;padding:5px 0}
-.spkl{font-size:12.5px;color:#c9ccd3;width:92px;flex:none}
-.spksvg{flex:1;height:26px}
-.spkv{font-size:13px;font-weight:700;width:52px;text-align:right;flex:none;color:var(--ink)}
-@media(max-width:640px){.spkl{width:72px}.spkv{width:44px}}
-.cardsec{font-weight:700;color:var(--gold);margin:15px 0 5px;font-size:13.5px}
-.cardh2{font-size:15px;font-weight:700;color:var(--ink);margin:16px 0 6px}
-.cardbul{padding:3px 0 3px 2px;font-size:13px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;line-height:1.5}
-.cardbul::before{content:"›";color:var(--mut);margin-right:2px}
-.cardbul img.ce,.cardsec img.ce{height:1.25em;vertical-align:-0.2em}
-.meter{display:inline-block;width:78px;height:9px;background:var(--panel2);border:1px solid var(--grid);border-radius:5px;overflow:hidden;vertical-align:middle;margin:0 4px}
-.meterfill{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--coral))}
 @media(max-width:640px){
   .wrap{padding:10px 10px 46px}
   .head h1{font-size:17px}
@@ -222,7 +202,7 @@ select:focus,input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 
   <div class="tabs" id="tabs">
     <div class="tabrow">
       <span class="tablabel">Profiles</span>
-      <button class="tab" data-v="players" title="Every player's card — click a name for their full profile.">🪪 Member Profiles</button>
+      <a class="tab" href="/players" title="Every player in the lounge.">🪪 Member Profiles</a>
     </div>
     <div class="tabrow">
       <span class="tablabel">Record Boards</span>
@@ -263,14 +243,15 @@ let ALL_STATS=Object.keys(LABELS);
 const DEFAULT_MATRIX=['kills','td','deaths','kd','kill_share','warlord','tilt'];
 
 const qp=new URLSearchParams(location.search);
+// Player cards used to live here. Old links go to the profile pages that replaced them.
+if(qp.get('card')) location.replace('/player/'+encodeURIComponent(qp.get('card')));
+else if(qp.get('view')==='players') location.replace('/players');
 const TOKEN=qp.get('t')||'';
-let FIELDS=[], IDX={}, DATA=[], PMARKS=[], BOARDS={}, EMOJI={};
+let FIELDS=[], IDX={}, DATA=[], PMARKS=[], PROFILES={}, BOARDS={}, EMOJI={};
 let BSETS=[], SETS={};   // BSETS: saved set names, newest first. SETS: name -> {boards, saved}
 let matrixStats=DEFAULT_MATRIX.slice();
 const state={
-  // ?card=<name> deep-links straight to that player's card (used by the Chivgami and
-  // Hall of Fame pages, which link player names here).
-  view:qp.get('view')||(qp.get('card')?'players':'weaponboards'),
+  view:qp.get('view')||'weaponboards',
   x:qp.get('x')||'td', y:qp.get('y')||'kills', colour:qp.get('colour')||'',
   group:'grip', compareStats:['kills','td','deaths','kd','kill_share','warlord'], compareMin:3, compareScale:'auto',
   trend:{stat:'kill_share',period:'week',split:''},
@@ -281,7 +262,6 @@ const state={
            agg:['total','games'].indexOf(qp.get('agg'))>=0?qp.get('agg'):'avg',q:'',hl:qp.get('hl')||''},
   weapons:{by:'runs',order:'asc',archer:'hide'},
   boards:{map:'',weapon:'',feat:''},
-  playercard:{name:qp.get('card')||'',loading:false,data:null,err:''},
   filtersOpen:false,
   filters:{player:qp.get('player')||'',weapon:qp.get('weapon')||'',cls:qp.get('class')||'',
            grip:qp.get('grip')||'',faction:qp.get('faction')||'',map:qp.get('map')||'',side:qp.get('side')||'',vip:qp.get('vip')||'',diff:qp.get('diff')||''}
@@ -289,6 +269,14 @@ const state={
 
 function val(rec,key){return rec[IDX[key]];}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// A player's name as a link to their profile. PROFILES maps every name used on the boards to
+// the registry name; someone who never registered has no profile, so theirs is plain text.
+function profileUrl(nm){const r=PROFILES[String(nm||'').trim().toLowerCase()]; return r?'/player/'+encodeURIComponent(r):'';}
+function plink(nm,cls,style){
+  const u=profileUrl(nm), st=style?' style="'+style+'"':'';
+  return u?'<a class="pl'+(cls?' '+cls:'')+'" href="'+esc(u)+'" title="Open '+esc(nm)+'\u2019s profile"'+st+'>'+esc(nm)+'</a>'
+    :'<span'+(cls?' class="'+cls+'"':'')+st+'>'+esc(nm||'?')+'</span>';
+}
 // ---- tiny auto-escaping HTML templating (no build step) ----
 // html`...` escapes every ${value} by default, so a forgotten esc() can't XSS. Wrap
 // trusted markup in raw() to inject it verbatim (nested html`` results are already
@@ -804,11 +792,11 @@ function drawGalaxy(cv,wrap,pts){
   cv.onmousemove=e=>{const rect=cv.getBoundingClientRect();const mxp=e.clientX-rect.left,myp=e.clientY-rect.top;
     let best=null,bd=1e9;for(const s of screen){const d=(s.px-mxp)**2+(s.py-myp)**2;if(d<bd){bd=d;best=s;}}
     if(best&&bd<300){tip.style.opacity=1;tip.style.left=(e.clientX+12)+'px';tip.style.top=(e.clientY+12)+'px';cv.style.cursor='pointer';
-      tip.textContent=best.p.name+' · '+LABELS[state.galaxy.x]+' '+fmt(best.p.x)+' / '+LABELS[state.galaxy.y]+' '+fmt(best.p.y)+' · '+best.p.n+' runs · click to filter';}
+      tip.textContent=best.p.name+' · '+LABELS[state.galaxy.x]+' '+fmt(best.p.x)+' / '+LABELS[state.galaxy.y]+' '+fmt(best.p.y)+' · '+best.p.n+' runs'+(profileUrl(best.p.name)?' · click for profile':'');}
     else {tip.style.opacity=0;cv.style.cursor='default';}};
   cv.onclick=e=>{const rect=cv.getBoundingClientRect();const mxp=e.clientX-rect.left,myp=e.clientY-rect.top;
     let best=null,bd=1e9;for(const s of screen){const d=(s.px-mxp)**2+(s.py-myp)**2;if(d<bd){bd=d;best=s;}}
-    if(best&&bd<300){state.filters.player=best.p.name||'';buildFilters();render();}};
+    if(best&&bd<300){const u=profileUrl(best.p.name);if(u)location.href=u;}};
   cv.onmouseleave=()=>{tip.style.opacity=0;cv.style.cursor='default';};
 }
 
@@ -896,17 +884,14 @@ function lobbyGameRanking(){
     const b=tiltBand(g.p), r=g.r, nm=r[IDX.name]||'?', mp=r[IDX.map]||'—', lk=r[IDX.link]||'';
     const w=Math.max(2,Math.round(Math.abs(g.p)/span*100)), sign=g.p>0?'+':'';
     const col=g.p<0?'var(--coral)':'var(--teal)';
-    const inner='<span style="color:var(--mut);width:22px;text-align:right">'+(i+1)+'.</span>'
-      +'<span class="pl" data-card="'+esc(nm)+'" title="View '+esc(nm)+'\'s card" style="width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(nm)+'</span>'
-      +'<span style="flex:1;min-width:50px"><span style="display:inline-block;height:11px;border-radius:3px;background:'+col+';width:'+w+'%"></span></span>'
+    const rest='<span style="flex:1;min-width:50px"><span style="display:inline-block;height:11px;border-radius:3px;background:'+col+';width:'+w+'%"></span></span>'
       +'<span style="width:170px;color:var(--mut);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+b[2]+' '+esc(b[1])+' · '+esc(mp)+'</span>'
       +'<span style="width:56px;text-align:right;font-weight:600">'+sign+g.p+'%'+(lk?' <span style="color:var(--mut)">↗</span>':'')+'</span>';
-    if(lk){
-      html+='<a href="'+esc(lk)+'" target="_blank" rel="noopener" title="Open the submission in Discord" '
-        +'style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;border-bottom:1px solid var(--grid);text-decoration:none;color:inherit">'+inner+'</a>';
-    } else {
-      html+='<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;border-bottom:1px solid var(--grid)">'+inner+'</div>';
-    }
+    html+='<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;border-bottom:1px solid var(--grid)">'
+      +'<span style="color:var(--mut);width:22px;text-align:right">'+(i+1)+'.</span>'
+      +plink(nm,'','width:140px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')
+      +(lk?'<a href="'+esc(lk)+'" target="_blank" rel="noopener" title="Open the submission in Discord" ':'<span ')
+      +'style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-decoration:none;color:inherit">'+rest+(lk?'</a>':'</span>')+'</div>';
   });
   card.innerHTML=html;
   return card;
@@ -934,16 +919,14 @@ function singleGameRanking(stat){
     const w=Math.max(2,Math.round(Math.abs(g.v)/span*100));
     const col=g.v<0?'var(--coral)':'var(--teal)';
     const dv=Math.round(g.v*10)/10;
-    const inner='<span style="color:var(--mut);width:22px;text-align:right">'+(i+1)+'.</span>'
-      +'<span class="pl" data-card="'+esc(nm)+'" title="View '+esc(nm)+'\'s card" style="width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(nm)+'</span>'
-      +'<span style="flex:1;min-width:50px"><span style="display:inline-block;height:11px;border-radius:3px;background:'+col+';width:'+w+'%"></span></span>'
+    const rest='<span style="flex:1;min-width:50px"><span style="display:inline-block;height:11px;border-radius:3px;background:'+col+';width:'+w+'%"></span></span>'
       +'<span style="width:170px;color:var(--mut);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(ctx)+'</span>'
       +'<span style="width:56px;text-align:right;font-weight:600">'+dv+(lk?' <span style="color:var(--mut)">↗</span>':'')+'</span>';
-    if(lk){
-      html+='<a href="'+esc(lk)+'" target="_blank" rel="noopener" title="Open the submission in Discord" style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;border-bottom:1px solid var(--grid);text-decoration:none;color:inherit">'+inner+'</a>';
-    } else {
-      html+='<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;border-bottom:1px solid var(--grid)">'+inner+'</div>';
-    }
+    html+='<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;border-bottom:1px solid var(--grid)">'
+      +'<span style="color:var(--mut);width:22px;text-align:right">'+(i+1)+'.</span>'
+      +plink(nm,'','width:140px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap')
+      +(lk?'<a href="'+esc(lk)+'" target="_blank" rel="noopener" title="Open the submission in Discord" ':'<span ')
+      +'style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-decoration:none;color:inherit">'+rest+(lk?'</a>':'</span>')+'</div>';
   });
   card.innerHTML=html;
   return card;
@@ -1063,7 +1046,7 @@ function renderRanking(){
   const me=players.find(rkIsHl);
   if(state.ranking.hl){
     const m=document.createElement('div'); m.className='rkme';
-    m.innerHTML=me?'<b class="pl" data-card="'+esc(me.name)+'">'+esc(me.name)+'</b> is <b>'+rkOrd(me.rank)+'</b> of '+_all+' with <b>'+rkFmt(_fmtStat,me.value)+'</b>'
+    m.innerHTML=me?'<b>'+plink(me.name)+'</b> is <b>'+rkOrd(me.rank)+'</b> of '+_all+' with <b>'+rkFmt(_fmtStat,me.value)+'</b>'
       :'<b>'+esc(state.ranking.hl)+'</b> doesn\u2019t have enough runs in view to be ranked here.';
     card.appendChild(m);
   }
@@ -1094,7 +1077,7 @@ function renderRanking(){
     const _dv=rkFmt(_fmtStat,p.value);
     if(_cut&&p===me){const gp=document.createElement('div');gp.className='rkgap';gp.textContent='\u22ee';card.appendChild(gp);}
     row.innerHTML='<span class="rk">'+p.rank+'.</span>'
-      +'<span class="pl rknm" data-card="'+esc(p.name)+'" title="View card">'+esc(p.name)+'</span>'
+      +plink(p.name,'rknm')
       + bar
       +'<span class="rkval" style="color:'+col+'">'+_dv+'</span>';
     card.appendChild(row);
@@ -1115,7 +1098,7 @@ function renderRecords(){
   const view=document.getElementById('view'); view.innerHTML='';
   const card=document.createElement('div'); card.className='card';
   let html='<h3>Single-game records'+(activeBits().length?' (filtered)':'')+'</h3>'
-    +'<div style="color:#8b8f9a;font-size:12px;margin:-4px 0 12px">The best single game for each stat · click a name to filter · ↗ opens the submission</div>'
+    +'<div style="color:#8b8f9a;font-size:12px;margin:-4px 0 12px">The best single game for each stat · click a name for their profile · ↗ opens the submission</div>'
     +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">';
   RECORD_DEFS.forEach(function(def){
     const key=def[0],dir=def[1],title=def[2],unit=def[3];
@@ -1127,7 +1110,7 @@ function renderRecords(){
     const r=best.r,nm=r[IDX.name]||'?',mp=r[IDX.map]||'',wp=r[IDX.weapon]||'',lk=r[IDX.link]||'';
     const sign=(key==='tilt_pct'&&best.v>0)?'+':'';
     html+='<div style="font-size:22px;font-weight:700;margin:2px 0 4px">'+sign+fmt(best.v)+unit+'</div>'
-      +'<div style="font-size:12.5px"><span class="pl" data-card="'+esc(nm)+'" style="cursor:pointer;color:var(--gold)" title="View card">'+esc(nm)+'</span></div>'
+      +'<div style="font-size:12.5px">'+plink(nm,'','color:var(--gold)')+'</div>'
       +'<div style="font-size:11.5px;color:var(--mut)">'+esc(mp)+(wp?(' · '+esc(wp)):'')
       +(lk?(' · <a href="'+esc(lk)+'" target="_blank" rel="noopener" style="color:var(--blue)">open ↗</a>'):'')+'</div></div>';
   });
@@ -1147,7 +1130,7 @@ const FEAT_BOARDS=new Set(['100 Kills','200 Takedowns','Triple','TUFF','Flawless
 function boardKind(n){ return FEAT_BOARDS.has(n)?'feat':(n.indexOf(' - ')>=0?'map':'weapon'); }
 function _brow(i,nm,sc,lk,suffix,vip){
   const _v=vip?raw(' <span style="font-size:9px;font-weight:700;color:#e0b64a;border:1px solid #6a5a2a;border-radius:6px;padding:0 4px;margin-left:5px;vertical-align:middle">VIP</span>'):'';
-  return html`<div class="brow${i===0?' top':''}"><span class="rk">${i+1}.</span><span class="bnm"><span class="pl" data-card="${nm||'?'}" title="View ${nm||''}'s card">${nm||'?'}</span>${_v}</span><span class="bsc">${sc}${suffix||''}</span>${lk?html` <a href="${lk}" target="_blank" rel="noopener" title="Open the submission" style="color:var(--blue);flex:none">↗</a>`:''}</div>`;
+  return html`<div class="brow${i===0?' top':''}"><span class="rk">${i+1}.</span><span class="bnm">${raw(plink(nm))}${_v}</span><span class="bsc">${sc}${suffix||''}</span>${lk?html` <a href="${lk}" target="_blank" rel="noopener" title="Open the submission" style="color:var(--blue);flex:none">↗</a>`:''}</div>`;
 }
 function _vipFilter(list){
   const m=(state.vipFilter||'all');
@@ -1234,153 +1217,10 @@ function renderBoardCategory(kind){
   card.innerHTML=html`<img class="bspacer" src="/assets/WMMR_Spacer_Top.png" alt="" onerror="this.remove()">${raw(String(body))}<img class="bspacer" src="/assets/WMMR_Spacer_Bottom.png" alt="" style="margin-top:12px" onerror="this.remove()">`;
   view.appendChild(card);
 }
-// ---- player cards (mirror the Discord registry card from its markdown) ----
-function _unesc(s){return String(s).replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");}
-// A card link whose text names one of OUR boards -> keep it on the site (jump to that
-// board tab). Everything else (individual games) keeps its Discord jump link.
-function _boardFromText(t){
-  if(BOARDS[t]) return {kind:(BOARDS[t].kind||'weapon'),key:t};
-  if(t.indexOf(' - ')>=0){ const mp=t.split(' - ')[0].trim(); if(BOARDS[mp]&&(BOARDS[mp].kind==='map')) return {kind:'map',key:mp}; }
-  const wk=t.replace(/ Kills$/,''); if(wk!==t && BOARDS[wk]) return {kind:'weapon',key:wk};
-  return null;
-}
-function navBoard(t){
-  const bd=_boardFromText(t); if(!bd) return;
-  state.boards[bd.kind]=bd.key;
-  setView({map:'maps',weapon:'weaponboards',feat:'feats'}[bd.kind]);
-}
-function _mdInline(s){
-  s=esc(s).replace(/&lt;(a?):(\w+):(\d+)&gt;/g,function(_,a,nm,id){
-    return '<img class="ce" src="https://cdn.discordapp.com/emojis/'+id+'.'+(a==='a'?'gif':'png')+'" alt="" title="'+nm+'">';});
-  // progress meters `[■□□□]` / [▰▱▱] -> a real HTML bar
-  s=s.replace(/`?\[([■□▰▱▮▯█░]{2,})\]`?/g,function(_,bar){
-    const arr=[...bar], filled=arr.filter(c=>'■▰▮█'.indexOf(c)>=0).length, total=arr.length;
-    const pct=total?Math.round(filled/total*100):0;
-    return '<span class="meter" title="'+filled+'/'+total+'"><span class="meterfill" style="width:'+pct+'%"></span></span>';
-  });
-  s=s.replace(/\[([^\]]+)\]\(([^)]+)\)/g,function(_,t,u){
-    const bd=_boardFromText(_unesc(t));
-    if(bd) return '<a href="#" data-board="'+esc(_unesc(t))+'" style="color:var(--blue)">'+t+'</a>';  // on-site board
-    const safe=/^https?:\/\//i.test(u)?u:'#';  // allowlist http(s) only; block javascript:/data: etc.
-    return '<a href="'+safe+'" target="_blank" rel="noopener" style="color:var(--blue)">'+t+'</a>';    // individual game -> Discord
-  });
-  s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
-  s=s.replace(/\*([^*]+)\*/g,'<em>$1</em>');
-  s=s.replace(/`([^`]+)`/g,'<code style="background:var(--panel2);padding:0 4px;border-radius:4px;font-size:12px">$1</code>');
-  return s;
-}
-function mdToHtml(text){
-  const out=[];
-  String(text||'').split('\n').forEach(function(ln){
-    const t=ln.trim();
-    if(!t){ out.push('<div style="height:6px"></div>'); return; }
-    let m=t.match(/^\*\*(.+?):?\*\*:?$/);           // a lone bold label = section header
-    if(m){ out.push('<div class="cardsec">'+_mdInline(m[1])+'</div>'); return; }
-    m=t.match(/^#{1,3}\s+(.+)$/);
-    if(m){ out.push('<div class="cardh2">'+_mdInline(m[1])+'</div>'); return; }
-    m=t.match(/^•\s+(.+)$/);
-    if(m){ out.push('<div class="cardbul">'+_mdInline(m[1])+'</div>'); return; }
-    out.push('<div style="font-size:13px;padding:2px 0">'+_mdInline(t)+'</div>');
-  });
-  return raw(out.join(''));
-}
-function loadCard(name){
-  if(!name){ return; }
-  const pc=state.playercard; pc.name=name; pc.loading=true; pc.data=null; pc.err=''; paintCard();
-  fetch('/lab/card?p='+encodeURIComponent(name),{cache:'no-store'})
-    .then(r=>{if(!r.ok)throw new Error(r.status);return r.json();})
-    .then(d=>{ pc.loading=false; pc.data=d; paintCard(); })
-    .catch(e=>{ pc.loading=false; pc.err='Could not load this card ('+e.message+').'; paintCard(); });
-}
-function _sparkSvg(data,line){
-  const w=240,h=28,pad=5,mn=Math.min.apply(null,data),mx=Math.max.apply(null,data),rng=(mx-mn)||1;
-  const pts=data.map(function(v,i){return [pad+i*(w-2*pad)/((data.length-1)||1), h-pad-((v-mn)/rng)*(h-2*pad)];});
-  let d='M'+pts[0][0].toFixed(1)+','+pts[0][1].toFixed(1);   // Catmull-Rom -> smooth cubic bezier
-  for(let i=0;i<pts.length-1;i++){
-    const p0=pts[i-1]||pts[i],p1=pts[i],p2=pts[i+1],p3=pts[i+2]||p2;
-    const c1x=p1[0]+(p2[0]-p0[0])/6,c1y=p1[1]+(p2[1]-p0[1])/6;
-    const c2x=p2[0]-(p3[0]-p1[0])/6,c2y=p2[1]-(p3[1]-p1[1])/6;
-    d+=' C'+c1x.toFixed(1)+','+c1y.toFixed(1)+' '+c2x.toFixed(1)+','+c2y.toFixed(1)+' '+p2[0].toFixed(1)+','+p2[1].toFixed(1);
-  }
-  return '<svg class="spksvg" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none">'
-    +'<path d="'+d+'" fill="none" stroke="'+line+'" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
-}
-// Recent-form sparklines for a player, computed from the runs the Lab already holds.
-function _cardSparks(name,did){
-  if(!DATA||!DATA.length) return '';
-  const nkey=(name||'').toLowerCase().trim();
-  let rows=DATA.filter(function(r){
-    return (r[IDX.name]||'').toLowerCase().trim()===nkey || (did && r[IDX.did]===did);
-  });
-  if(rows.length<3) return '';
-  const ti=IDX.ts;
-  if(ti!=null) rows=rows.slice().sort(function(a,b){return String(a[ti]||'').localeCompare(String(b[ti]||''));});
-  rows=rows.slice(-15);
-  const cs=getComputedStyle(document.documentElement);
-  const gold=(cs.getPropertyValue('--gold').trim())||'#e0a84c';
-  const mut=(cs.getPropertyValue('--mut').trim())||'#8b8f9a';
-  const specs=[['td','Takedowns',''],['kills','Kills',''],['kill_share','Kill share','%'],['warlord','Warlord','%']];
-  let out='';
-  specs.forEach(function(s){
-    const idx=IDX[s[0]]; if(idx==null) return;
-    const series=rows.map(function(r){const v=parseFloat(r[idx]); return isFinite(v)?v:null;}).filter(function(v){return v!=null;});
-    if(series.length<3) return;
-    const lastv=series[series.length-1];
-    const disp=(s[2]==='%')?(Math.round(lastv*10)/10+'%'):Math.round(lastv);
-    out+='<div class="spkrow"><span class="spkl">'+s[1]+'</span>'+_sparkSvg(series,gold)+'<span class="spkv">'+disp+'</span></div>';
-  });
-  return out ? '<div class="spkblock"><div class="spkhd">Recent form · last '+rows.length+' games</div>'+out+'</div>' : '';
-}
-function paintCard(){
-  const h=document.getElementById('cardholder'); if(!h) return;
-  const pc=state.playercard;
-  if(!pc.name){ h.innerHTML='<div class="empty">Pick a player from the list, or type a name above, to see their card.</div>'; return; }
-  if(pc.loading){ h.innerHTML=String(html`<div class="loading">Summoning ${pc.name}’s dossier…</div>`); return; }
-  if(pc.err){ h.innerHTML=String(html`<div class="loading" style="color:var(--coral)">${pc.err}</div>`); return; }
-  const d=pc.data;
-  if(!d||!d.messages||!d.messages.length){ h.innerHTML=String(html`<div class="empty">No card on file for ${pc.name} yet.</div>`); return; }
-  const card=document.createElement('div'); card.className='card pcard';
-  const banner=raw('<img class="bspacer" src="/assets/WMMR_Spacer_Bottom.png" alt="" style="margin:16px auto" onerror="this.remove()">');
-  card.innerHTML=html`<img class="bspacer" src="/assets/WMMR_Spacer_Top.png" alt="" onerror="this.remove()"><div class="cardtitle">🗂️ ${d.name}<a href="/player/${encodeURIComponent(d.name)}" style="margin-left:auto;font-size:12.5px;font-weight:600;color:var(--gold);text-decoration:none;border:1px solid #e0a84c66;border-radius:999px;padding:4px 12px">Open full profile →</a></div>${raw(_cardSparks(d.name, d.did))}${d.messages.map(function(m,i){
-    return html`${i?banner:''}${mdToHtml(m)}`;
-  })}<img class="bspacer" src="/assets/WMMR_Spacer_Bottom.png" alt="" style="margin-top:14px" onerror="this.remove()">`;
-  h.innerHTML=''; h.appendChild(card);
-}
-function renderPlayers(){
-  const view=document.getElementById('view'); view.innerHTML='';
-  const counts={};
-  DATA.forEach(function(r){const n=r[IDX.name]; if(n) counts[n]=(counts[n]||0)+1;});
-  const players=Object.keys(counts).sort(function(a,b){return counts[b]-counts[a] || (a.toLowerCase()<b.toLowerCase()?-1:1);});
-  // Search box (filters the grid live).
-  const ctrl=document.createElement('div'); ctrl.className='bar';
-  const f=document.createElement('div'); f.className='f'; f.innerHTML='<label>Player</label>';
-  const inp=document.createElement('input'); inp.type='text'; inp.placeholder='search '+players.length+' players…'; inp.style.minWidth='240px'; inp.autocomplete='off';
-  f.appendChild(inp); ctrl.appendChild(f); view.appendChild(ctrl);
-  // Clickable grid — click loads a card; hovering >150ms pre-warms the server cache.
-  const grid=document.createElement('div'); grid.className='playergrid';
-  const cur=(state.playercard.name||'').toLowerCase();
-  const chips=players.map(function(p){
-    const c=document.createElement('div'); c.className='pchip'+(p.toLowerCase()===cur?' on':'');
-    c.textContent=p; c.title=counts[p]+' game'+(counts[p]===1?'':'s');
-    c.addEventListener('click',function(){ chips.forEach(function(x){x.el.classList.remove('on');}); c.classList.add('on'); loadCard(p); });
-    c.addEventListener('mouseenter',function(){ if(c._pf)return; c._t=setTimeout(function(){ c._pf=1; fetch('/lab/card?p='+encodeURIComponent(p)).catch(function(){}); },150); });
-    c.addEventListener('mouseleave',function(){ if(c._t){clearTimeout(c._t);c._t=null;} });
-    grid.appendChild(c); return {p:p, el:c};
-  });
-  view.appendChild(grid);
-  inp.addEventListener('input',function(){
-    const q=inp.value.trim().toLowerCase();
-    chips.forEach(function(x){ x.el.style.display=(!q || x.p.toLowerCase().indexOf(q)>=0)?'':'none'; });
-  });
-  inp.addEventListener('keydown',function(e){ if(e.key==='Enter'){ const vis=chips.filter(function(x){return x.el.style.display!=='none';}); if(vis.length) vis[0].el.click(); } });
-  const holder=document.createElement('div'); holder.id='cardholder'; view.appendChild(holder);
-  if(state.playercard.name && !state.playercard.data && !state.playercard.loading){ loadCard(state.playercard.name); } else { paintCard(); }
-}
 // One-line "what this shows" per view — keeps the tab names minimal while making
 // each one self-explaining. Shown under the tabs for the active view, and previewed
 // on hover.
 const VIEW_DESC={
-  players:"Every player's card — click a name for their full profile.",
   maps:"Top takedown games per map and faction.",
   weaponboards:"Top takedown games per weapon.",
   feats:"Feat boards: 100 Kills, Triples, Flawless and more.",
@@ -1396,7 +1236,7 @@ const VIEW_DESC={
 };
 function setTabDesc(v){const el=document.getElementById('tabdesc'); if(el) el.textContent=VIEW_DESC[v]||'';}
 function setView(v){state.view=v;
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===v));
+  document.querySelectorAll('.tab[data-v]').forEach(t=>t.classList.toggle('on',t.dataset.v===v));
   setTabDesc(v);
   render();}
 // ---- weapon activity (submissions + unique players per weapon; find the neglected ones for bounties) ----
@@ -1442,11 +1282,11 @@ function renderWeapons(){
   const holder=document.createElement('div'); holder.innerHTML=html; while(holder.firstChild) view.appendChild(holder.firstChild);
 }
 
-const _NO_FILTER_VIEWS=['maps','weaponboards','feats','players'];
+const _NO_FILTER_VIEWS=['maps','weaponboards','feats'];
 function render(){
   const bits=activeBits(); const rows=filtered();
   // The run filters only apply to the analytics/records views — hide the whole bar on the
-  // board & player tabs, which pull their own data, so those pages aren't cluttered by it.
+  // board tabs, which pull their own data, so those pages aren't cluttered by it.
   const _hideF=_NO_FILTER_VIEWS.indexOf(state.view)>=0;
   document.getElementById('filters').style.display=_hideF?'none':'';
   document.getElementById('sub').textContent=_hideF?(DATA.length+' runs on record')
@@ -1462,13 +1302,12 @@ function render(){
   else if(state.view==='maps')renderBoardCategory('map');
   else if(state.view==='weaponboards')renderBoardCategory('weapon');
   else if(state.view==='feats')renderBoardCategory('feat');
-  else if(state.view==='players')renderPlayers();
   else if(state.view==='weapons')renderWeapons();
   else renderGalaxy();
 }
 
 // ---- boot ----
-document.querySelectorAll('.tab').forEach(t=>{
+document.querySelectorAll('.tab[data-v]').forEach(t=>{
   t.addEventListener('click',()=>setView(t.dataset.v));
   t.addEventListener('mouseenter',()=>setTabDesc(t.dataset.v));   // preview on hover
   t.addEventListener('mouseleave',()=>setTabDesc(state.view));    // restore active
@@ -1479,24 +1318,12 @@ fetch('/lab/data?t='+encodeURIComponent(TOKEN))
   .then(d=>{
     FIELDS=d.fields; FIELDS.forEach((f,i)=>IDX[f]=i);
     DATA=d.rows;
-    PMARKS=d.player_marks||[];
+    PMARKS=d.player_marks||[]; PROFILES=d.profiles||{};
     if(d.stat_labels){ Object.assign(LABELS,d.stat_labels); ALL_STATS=Object.keys(d.stat_labels); }
     SETS.Current={boards:d.boards||{}}; BOARDS=SETS.Current.boards; EMOJI=d.emoji||{};
     BSETS=d.board_sets||[];
     buildFilters();
-    // Delegated view clicks. A player name (data-card) opens that player's card;
-    // a board name (data-board) jumps to that board; data-player is the legacy
-    // filter-to-player path, kept for any spot that still uses it.
-    document.getElementById('view').addEventListener('click',function(e){
-      const cel=e.target.closest('[data-card]');
-      if(cel){ e.preventDefault(); const nm=cel.getAttribute('data-card')||'';
-        if(nm){ state.playercard.name=nm; state.playercard.data=null; state.playercard.loading=false; setView('players'); } return; }
-      const bel=e.target.closest('[data-board]');
-      if(bel){ e.preventDefault(); navBoard(bel.getAttribute('data-board')||''); return; }
-      const el=e.target.closest('[data-player]');
-      if(el){ e.preventDefault(); state.filters.player=el.getAttribute('data-player')||''; buildFilters(); render(); }
-    });
-    document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===state.view));
+    document.querySelectorAll('.tab[data-v]').forEach(t=>t.classList.toggle('on',t.dataset.v===state.view));
     setTabDesc(state.view);
     render();
   })

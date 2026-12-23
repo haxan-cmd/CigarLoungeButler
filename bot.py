@@ -134,6 +134,22 @@ async def run_healthcheck():
         return web.Response(text=html, content_type="text/html",
                             headers={"Cache-Control": "no-cache, must-revalidate"})
 
+    _names_memo = {"ver": None, "links": {}}
+
+    async def _profile_names():
+        # Every name shown on the site -> registry name (see profile.name_links).
+        from utils.db import (get_all_players, get_name_to_id_map, get_all_submissions,
+                              get_career_board_rows, data_version)
+        from utils.profile import name_links
+        ver = data_version('submissions', 'players', 'leaderboard_data', 'leaderboard_archive')
+        if _names_memo["ver"] != ver:
+            forced = getattr(config, 'LEADERBOARD_NAME_OVERRIDES', {}) or {}
+            links = name_links(await get_all_players(), await get_name_to_id_map(),
+                               [['', nm, did] for did, nm in forced.items()],
+                               await get_all_submissions(), await get_career_board_rows())
+            _names_memo.update(ver=ver, links=links)
+        return _names_memo["links"]
+
     _lab_data_cache = {"body": None, "ts": 0.0}
 
     async def lab_data(request):
@@ -207,7 +223,13 @@ async def run_healthcheck():
             _sets = [n for n, _ in await list_board_archives()]
         except Exception as _ye:
             print(f"[LAB] board archives failed: {_ye}")
-        body = json.dumps({"fields": fields, "rows": data, "player_marks": _pmarks, "board_sets": _sets,
+        # Name -> registry name, so a board row under an old name links to the right profile.
+        _profiles = {}
+        try:
+            _profiles = await _profile_names()
+        except Exception as _ne:
+            print(f"[LAB] profile links failed: {_ne}")
+        body = json.dumps({"fields": fields, "rows": data, "profiles": _profiles, "player_marks": _pmarks, "board_sets": _sets,
                            "stat_labels": {k: v[1] for k, v in _SE.STAT_EXTRACTORS.items()},
                            "boards": _scrub_ids(_boards), "emoji": _emoji},
                           default=str, ensure_ascii=False)
@@ -258,67 +280,6 @@ async def run_healthcheck():
         _hof_cache["body"], _hof_cache["ts"] = body, now
         return web.Response(text=body, content_type="application/json")
 
-    _card_cache = {}   # player-name (lower) -> (body, ts)
-
-    async def card_data(request):
-        # One player's registry card as markdown — the SAME content build_registry_messages
-        # produces for Discord, so the web card mirrors the Discord card. Cached ~60s/player.
-        p = (request.query.get("p") or "").strip()
-        if not p:
-            return web.Response(status=400, text="?p= (player name) required")
-        import time as _t
-        now = _t.time()
-        _hit = _card_cache.get(p.lower())
-        if _hit and (now - _hit[1]) < 300:
-            return web.Response(text=_hit[0], content_type="application/json")
-        try:
-            from utils.db import (get_name_to_id_map, get_all_players, get_all_submissions,
-                                   get_all_leaderboard_data, get_all_bounty_players, get_all_bounties)
-            from cogs.registry import build_registry_messages
-            n2i = await get_name_to_id_map()
-            did = n2i.get(p.lower(), "")
-            name = p
-            # Known-player set from data we already have to hand. Fast-404 an unknown
-            # name BEFORE the expensive registry build, so an attacker can't bust the
-            # per-name cache with junk ?p= values and force a build on every request.
-            player_rows = await get_all_players()
-            known = set(n2i.keys())
-            for _pr in player_rows:
-                if not _pr or len(_pr) < 2:
-                    continue
-                _pn = (_pr[1] or "").strip()
-                if _pn:
-                    known.add(_pn.lower())
-                if (_pr[0] or "").strip() == did and did and _pn:
-                    name = _pn
-            if p.lower() not in known:
-                return web.Response(status=404, text="no such player")
-            # Preload the big tables ONCE so build_registry_messages' ~20 helpers reuse them
-            # instead of each re-scanning submissions/leaderboard_data/etc. — this is what
-            # took a cold card build from ~5-10s down to well under a second.
-            cached = {
-                'players': player_rows,
-                'name_to_id': n2i,
-                'submissions': await get_all_submissions(),
-                'leaderboard_data': await get_all_leaderboard_data(),
-                'bounty_players': await get_all_bounty_players(),
-                'bounties': await get_all_bounties(),
-            }
-            guild = bot.get_guild(config.GUILD_ID)
-            msgs = await build_registry_messages(name, did, cached_data=cached, guild=guild)
-        except RuntimeError:
-            return web.Response(status=503, text="database unavailable")
-        except Exception as _e:
-            print(f"[CARD] web card error for {p!r}: {_e}")
-            return web.Response(status=500, text="card unavailable")
-        # did is anonymized (hash) — the public card never carries a raw snowflake.
-        body = json.dumps({"name": name, "did": _anon_id(did), "messages": msgs},
-                          default=str, ensure_ascii=False)
-        if len(_card_cache) > 200:
-            _card_cache.clear()
-        _card_cache[p.lower()] = (body, now)
-        return web.Response(text=body, content_type="application/json")
-
     _profile_cache = {}   # player-name (lower) -> (body, ts)
 
     async def profile_data(request):
@@ -355,7 +316,11 @@ async def run_healthcheck():
                     name = _pn
             # Fast-404 unknown names before the expensive build (cache-busting guard).
             if p.lower() not in known:
-                return web.Response(status=404, text="no such player")
+                # Not a current name: maybe one a board row or old run was posted under.
+                name = (await _profile_names()).get(p.lower())
+                if not name:
+                    return web.Response(status=404, text="no such player")
+                did = n2i.get(name.lower(), "")
             cached = {
                 'version': _ver,
                 'players': player_rows,
@@ -398,7 +363,10 @@ async def run_healthcheck():
         try:
             from utils.db import get_name_to_id_map
             from cogs.registry import build_rivals_payload
-            did = (await get_name_to_id_map()).get(p.lower(), "")
+            n2i = await get_name_to_id_map()
+            did = n2i.get(p.lower(), "")
+            if not did:
+                did = n2i.get((await _profile_names()).get(p.lower(), "").lower(), "")
             if not did:
                 return web.Response(status=404, text="no such player")
             _t0 = _t.time()
@@ -1013,7 +981,6 @@ async def run_healthcheck():
     app.router.add_get("/lab/boards", _swr(board_set_data, 60))
     app.router.add_get("/hof", hof_page)
     app.router.add_get("/hof/data", _hof_swr)
-    app.router.add_get("/lab/card", card_data)
     app.router.add_get("/lab/profile", _swr(profile_data, 300))
     app.router.add_get("/player/{name}", player_page)
     app.router.add_get("/lab/profile/rivals", _swr(rivals_data, 900))
