@@ -102,3 +102,36 @@ def test_chivgamis_first_occurrence_only():
             row('2026-01-00', 'Alpha', '1', td=7, k=7, d=7, feats='Resubmit')]  # excluded
     mine = P.player_chivgamis(subs, '1', IDENT)
     assert [(c['td'], c['k'], c['d']) for c in mine] == [(101, 50, 10)]
+
+
+def test_score_and_team_top_only_count_runs_that_have_them():
+    rs = [row(str(i), 'Alpha', '1', td=100, score='10000') for i in range(4)] + [row('9', 'Alpha', '1')]
+    rs[0][22], rs[1][22], rs[2][22] = '90', '100', '110'      # led, tied, beaten
+    st = P.career_stats(rs)
+    assert (st['avg_score'], st['score_runs']) == (10000, 4)
+    assert (st['team_topped'], st['team_runs'], st['team_top']) == (1, 3, 33.3)
+    assert (st['total_td'], st['total_kills']) == (500, 250)
+    # 5 runs but only 4 with a score: shown, not ranked. Nor does it count for others.
+    other = [row(str(i), 'Bravo', '2', score='9000') for i in range(5)]
+    assert P.lounge_percentiles(rs + other, '1', IDENT)['avg_score'] is None
+    assert P.lounge_percentiles(rs + other, '2', IDENT)['avg_score']['of'] == 1
+
+
+def test_weapon_vs_everyone_else():
+    mine = [row(str(i), 'Alpha', '1', td=130) for i in range(5)]
+    others = [row(str(i), 'Bravo', '2', td=120) for i in range(10)]
+    junk = [row('x', 'Bravo', '2', td=999, feats='Resubmit')]
+    tot = P.lounge_weapon_totals(mine + others + junk)
+    assert P.weapon_usage(mine, tot)[0]['vs_lounge'] == 10.0          # own runs left out
+    assert P.weapon_usage(mine[:4], tot)[0]['vs_lounge'] is None
+    assert P.weapon_usage(mine, P.lounge_weapon_totals(mine))[0]['vs_lounge'] is None
+
+
+def test_side_split_and_best_score():
+    att = [row(str(i), 'A', '1', mp='Falmire', fac='Agatha', td=110) for i in range(5)]
+    dfd = [row(str(i), 'A', '1', mp='Falmire', fac='Mason', td=90, score='7', link='L') for i in range(5)]
+    s = P.side_split(att + dfd)
+    assert {k: v['avg_td'] for k, v in s.items()} == {'Attack': 110, 'Defense': 90}
+    assert P.side_split(att + dfd[:4]) is None
+    assert P.best_score(att + dfd) == {'value': 7, 'link': 'L'}
+    assert P.best_score(att) is None and P.best_score([]) is None

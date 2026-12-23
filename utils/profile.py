@@ -13,9 +13,11 @@ import math
 from collections import defaultdict
 from datetime import date, timedelta
 
+from utils.tilt import orientation
+
 _TS, _NAME, _DID, _WEAPON, _SUB, _MAP, _FACTION = 0, 1, 2, 3, 4, 5, 6
 _TD, _K, _D, _VIP, _FEATS, _LINK = 7, 8, 9, 10, 11, 12
-_KS, _SCORE = 20, 24
+_KS, _TEAM_NEXT, _SCORE = 20, 22, 24     # _TEAM_NEXT: best teammate's takedowns
 
 _TILT_TAGS = ('Uphill', 'Outmatched', 'Brutal')
 
@@ -62,13 +64,17 @@ def own_rows(subs, key, identity):
 
 # ── career averages + lounge percentiles ─────────────────────────────────────
 
-_STATS = ('avg_td', 'avg_kills', 'kd', 'kill_share', 'warlord', 'lethality')
+_STATS = ('avg_td', 'avg_kills', 'kd', 'kill_share', 'warlord', 'lethality', 'avg_score', 'team_top')
+# Not every run has these, so a rank needs this many runs that do: stat -> its run count.
+_SPARSE = {'avg_score': 'score_runs', 'team_top': 'team_runs'}
 
 
 class _Acc:
-    __slots__ = ('games', 'td', 'k', 'd', 'ks', 'ks_n', 'wl', 'wl_n', 'ltd', 'lk')
+    __slots__ = ('games', 'td', 'k', 'd', 'ks', 'ks_n', 'wl', 'wl_n', 'ltd', 'lk',
+                 'sc', 'sc_n', 'top', 'top_n')
 
     def __init__(self):
+        self.sc = self.sc_n = self.top = self.top_n = 0
         self.games = self.td = self.k = self.d = 0
         self.ks = self.wl = 0.0
         self.ks_n = self.wl_n = 0
@@ -92,6 +98,14 @@ class _Acc:
             if k > 0 and td > 0:
                 self.wl += td * ks / k
                 self.wl_n += 1
+        score = _i(_col(row, _SCORE))
+        if score and score > 0:
+            self.sc += score
+            self.sc_n += 1
+        mate = _i(_col(row, _TEAM_NEXT))
+        if mate is not None:
+            self.top += td > mate
+            self.top_n += 1
 
     def result(self):
         g = self.games
@@ -106,6 +120,14 @@ class _Acc:
             'kill_share': round(self.ks / self.ks_n, 1) if self.ks_n else None,
             'warlord': round(self.wl / self.wl_n, 1) if self.wl_n else None,
             'lethality': round(self.lk / self.ltd * 100, 1) if self.ltd else None,
+            'total_td': self.td,
+            'total_kills': self.k,
+            'avg_score': round(self.sc / self.sc_n) if self.sc_n else None,
+            'score_runs': self.sc_n,
+            # % of games with the most takedowns on their own side
+            'team_top': round(self.top / self.top_n * 100, 1) if self.top_n else None,
+            'team_topped': self.top,
+            'team_runs': self.top_n,
         }
 
 
@@ -127,6 +149,19 @@ def lounge_results(subs, identity):
     return {k: a.result() for k, a in accs.items()}
 
 
+def lounge_weapon_totals(subs):
+    """{weapon: (takedowns, runs)} over every listed run, for weapon_usage's comparison."""
+    out = defaultdict(lambda: [0, 0])
+    for r in subs:
+        td = _i(_col(r, _TD))
+        if td is None or _i(_col(r, _K)) is None or len(r) <= _D or excluded(r):
+            continue
+        t = out[_s(_col(r, _WEAPON))]
+        t[0] += td
+        t[1] += 1
+    return {w: tuple(t) for w, t in out.items()}
+
+
 def lounge_percentiles(subs, key, identity, min_games=5, results=None):
     """For each career stat: {value, rank, of, top_pct} against every player with
     at least `min_games` listed runs. top_pct is the 'top X%' figure (1 = best).
@@ -139,10 +174,12 @@ def lounge_percentiles(subs, key, identity, min_games=5, results=None):
     out = {}
     for stat in _STATS:
         val = mine.get(stat) if mine else None
-        if val is None or key not in pool:
+        need = _SPARSE.get(stat, 'games')
+        if val is None or key not in pool or mine[need] < min_games:
             out[stat] = None
             continue
-        vals = [v[stat] for v in pool.values() if v[stat] is not None]
+        vals = [v[stat] for v in pool.values()
+                if v[stat] is not None and v[need] >= min_games]
         better = sum(1 for v in vals if v > val)
         rank = better + 1
         n = len(vals)
@@ -153,8 +190,10 @@ def lounge_percentiles(subs, key, identity, min_games=5, results=None):
 
 # ── per-weapon usage, map records ────────────────────────────────────────────
 
-def weapon_usage(rows):
-    """[{weapon, runs, avg_td, avg_kills, best_td}] by runs desc."""
+def weapon_usage(rows, lounge=None, min_runs=5, min_others=10):
+    """[{weapon, runs, avg_td, avg_kills, best_td, vs_lounge}] by runs desc.
+    vs_lounge: avg takedowns minus everyone ELSE's average on that weapon, given
+    lounge_weapon_totals(). None on a thin sample from either side."""
     by = defaultdict(list)
     for r in rows:
         w = _s(_col(r, _WEAPON))
@@ -164,10 +203,34 @@ def weapon_usage(rows):
     for w, rs in by.items():
         st = career_stats(rs)
         tds = [_i(r[_TD]) for r in rs if _i(r[_TD]) is not None]
-        out.append({'weapon': w, 'runs': st['games'], 'avg_td': st['avg_td'],
+        vs = None
+        if lounge and st['games'] >= min_runs:
+            others_td, others_n = (a - b for a, b in zip(lounge.get(w, (0, 0)), (st['total_td'], st['games'])))
+            if others_n >= min_others:
+                vs = round(st['total_td'] / st['games'] - others_td / others_n, 1)
+        out.append({'weapon': w, 'runs': st['games'], 'avg_td': st['avg_td'], 'vs_lounge': vs,
                     'avg_kills': st['avg_kills'], 'best_td': max(tds) if tds else None})
     out.sort(key=lambda x: (-x['runs'], x['weapon']))
     return out
+
+
+def best_score(rows):
+    """{value, link} of the highest scoreboard score, or None."""
+    top = max(rows, key=lambda r: _i(_col(r, _SCORE)) or 0, default=None)
+    value = _i(_col(top, _SCORE)) if top else None
+    return {'value': value, 'link': _s(_col(top, _LINK))} if value and value > 0 else None
+
+
+def side_split(rows, min_runs=5):
+    """{'Attack': career stats, 'Defense': career stats}, or None unless both sides have
+    min_runs. The same formulas as the headline numbers, so they can be compared."""
+    by = {'Attack': [], 'Defense': []}
+    for r in rows:
+        side = orientation(_s(_col(r, _MAP)), _s(_col(r, _FACTION)))
+        if side:
+            by[side].append(r)
+    out = {side: career_stats(rs) for side, rs in by.items()}
+    return out if all(s['games'] >= min_runs for s in out.values()) else None
 
 
 def map_records(rows):

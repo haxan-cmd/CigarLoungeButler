@@ -61,13 +61,16 @@ a{color:var(--gold)}
 .hstat{margin-left:auto;text-align:right}
 .hstat .n{font-size:32px;font-weight:700;line-height:1;color:var(--gold)}
 .hstat .l{font-size:11px;color:var(--mut)}
+.hstat .t{font-size:12px;color:var(--mut);margin-top:7px}
+.hstat .t b{color:var(--ink);font-weight:600}
 
 /* stat strip */
-.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .stat{border-radius:12px;padding:12px 14px 11px;position:relative;overflow:hidden;
   background:linear-gradient(180deg,color-mix(in srgb,var(--c) 13%,transparent),transparent 75%),var(--panel);
   border:1px solid color-mix(in srgb,var(--c) 30%,var(--grid))}
-.stat .l{font-size:11.5px;color:var(--mut)}
+.stat .l{font-size:11.5px;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
+.stat .l small{font-size:11px;opacity:.8;white-space:nowrap}
 .stat .v{font-size:22px;font-weight:700;margin:2px 0 6px}
 .stat .p{font-size:11.5px;color:var(--mut);display:flex;justify-content:space-between}
 .stat .p b{color:var(--c);font-weight:600}
@@ -149,11 +152,19 @@ a.game:hover{background:#383b44}
 .hstats b{display:block;font-size:18px;color:var(--ink)}
 /* arsenal */
 .ars{display:flex;flex-direction:column;gap:6px}
-.arow{display:grid;grid-template-columns:130px minmax(0,1fr) 70px 70px;gap:10px;align-items:center;font-size:12.5px}
+.arow{display:grid;grid-template-columns:130px minmax(0,1fr) 56px 72px 44px;gap:10px;align-items:center;font-size:12.5px}
 .arow .ab{height:8px;border-radius:4px;background:#ffffff0d;overflow:hidden}
 .arow .ab span{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--coral),var(--gold))}
 .arow .an{color:var(--mut);text-align:right}
 .arow.hd{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+/* attack vs defence */
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.side{border-radius:10px;padding:11px 14px}
+.side .sn{font-size:13px;font-weight:600;color:var(--c);display:flex;justify-content:space-between}
+.side .sn small{color:var(--mut);font-weight:400;font-size:11.5px}
+.side .sv{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:8px;margin-top:8px}
+.side .sv div{font-size:11.5px;color:var(--mut)}
+.side .sv b{display:block;font-size:16px;color:var(--ink)}
 /* maps */
 .maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
 .mp{border-radius:10px;padding:10px 12px}
@@ -171,8 +182,9 @@ a.leg:hover{border-color:var(--c)}
 /* misc chips */
 .cg{font-variant-numeric:tabular-nums;font-size:12.5px;padding:4px 10px;border-radius:8px;text-decoration:none;color:var(--ink)}
 a.cg:hover{border-color:var(--c)}
-@media(max-width:860px){.two{grid-template-columns:1fr}.arow{grid-template-columns:100px minmax(0,1fr) 56px 56px}}
-@media(max-width:760px){.hstat{margin-left:0;text-align:left}}
+@media(max-width:860px){.two{grid-template-columns:1fr}.arow{grid-template-columns:100px minmax(0,1fr) 50px 64px 40px}}
+@media(max-width:560px){.arow{grid-template-columns:92px minmax(0,1fr) 46px 62px}.arow .best{display:none}.sides{grid-template-columns:1fr}}
+@media(max-width:760px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.hstat{margin-left:0;text-align:left}}
 .muted{color:var(--mut);font-size:13px}
 .loading{animation:pulse 1.4s ease-in-out infinite;color:var(--mut)}
 @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
@@ -194,7 +206,7 @@ const NAME=decodeURIComponent(seg[seg.length-1]||'');
 
 // One colour per kind of stat, reused across the strip, bests and feats so a colour
 // always means the same thing on the page.
-const C={td:'var(--gold)',kills:'var(--coral)',kd:'var(--teal)',ks:'var(--blue)',wl:'var(--lav)',leth:'var(--red)'};
+const C={td:'var(--gold)',kills:'var(--coral)',kd:'var(--teal)',ks:'var(--blue)',wl:'var(--lav)',leth:'var(--red)',score:'var(--silver)',top:'var(--bronze)'};
 const FEAT_C={'200 Takedowns':C.td,'100 Kills':C.kills,'200 TD / 100 Kills':C.kills,'Triple':C.wl,'Triple + Predator':C.wl,
   'Flawless':C.ks,'Hybrid':C.kd,'Pacifist':C.kd,'Predator':C.leth,'TUFF':C.td,'Peasant Extractions':C.kd,
   'Hundred-Handed':C.wl,'The Hundred-Handed':C.wl};
@@ -220,6 +232,7 @@ function ring(frac,color){
 }
 
 function hero(d){
+  const c=d.career||{};
   const initials=(d.name||'?').split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
   const sub=[d.archetype,d.damage_style].filter(Boolean).map(esc).join(' · ');
   let chips='';
@@ -229,15 +242,18 @@ function hero(d){
     '<h1 class="hname">'+esc(d.name)+'</h1>'+
     '<div class="hsub">'+(d.title?'<b>'+esc(d.title)+'</b>':'')+(sub?' · '+sub:'')+'</div>'+
     '<div class="chips">'+chips+'</div></div>'+
-    '<div class="hstat"><div class="n" data-countup>'+num(d.total_submissions)+'</div><div class="l">submissions</div></div></div>';
+    '<div class="hstat"><div class="n" data-countup>'+num(d.total_submissions)+'</div><div class="l">submissions</div>'+
+    (c.total_td?'<div class="t"><b>'+num(c.total_td)+'</b> takedowns · <b>'+num(c.total_kills)+'</b> kills</div>':'')+'</div></div>';
 }
 
 function strip(d){
   const c=d.career||{},p=d.percentiles||{};
   const defs=[['avg_td','Avg takedowns',1,'',C.td],['avg_kills','Avg kills',1,'',C.kills],['kd','K/D',2,'',C.kd],
-              ['kill_share','Kill share',1,'%',C.ks],['warlord','Warlord',1,'%',C.wl],['lethality','Lethality',1,'%',C.leth]];
+              ['kill_share','Kill share',1,'%',C.ks],['warlord','Warlord',1,'%',C.wl],['lethality','Lethality',1,'%',C.leth],
+              ['avg_score','Avg score',0,'',C.score,'Scoreboard points, from the runs where the score was read',num(c.score_runs)+' runs'],
+              ['team_top','Top of the team',0,'%',C.top,'Games with the most takedowns on their own side, where the team was read',num(c.team_topped)+' of '+num(c.team_runs)]];
   let h='<div class="strip">';
-  defs.forEach(([k,l,dp,suf,col])=>{
+  defs.forEach(([k,l,dp,suf,col,tip,from])=>{
     if(c[k]==null) return;
     const pc=p[k];
     let pt='<div class="p">&nbsp;</div><div class="meter"></div>';
@@ -246,16 +262,16 @@ function strip(d){
       pt='<div class="p" title="'+ordinal(pc.rank)+' of '+pc.of+' players with 5+ runs"><b>top '+pc.top_pct+'%</b><span>'+ordinal(pc.rank)+' / '+pc.of+'</span></div>'+
          '<div class="meter"><span style="width:'+fill+'%"></span></div>';
     }
-    h+='<div class="stat" style="--c:'+col+'"><div class="l">'+l+'</div><div class="v">'+num(c[k],dp)+suf+'</div>'+pt+'</div>';
+    h+='<div class="stat" style="--c:'+col+'"'+(tip?' title="'+esc(tip)+'"':'')+'><div class="l">'+l+(from?'<small>'+from+'</small>':'')+'</div><div class="v">'+num(c[k],dp)+suf+'</div>'+pt+'</div>';
   });
   return h+'</div>';
 }
 
 function bests(d){
-  const b=d.personal_bests||{};
+  const b=d.personal_bests||{},bs=d.best_score||{};
   const rows=[['Kills',b.kills,'',b.kills_link,C.kills],['Takedowns',b.td,'',b.td_link,C.td],
     ['Kill share',b.executioner,'%',b.executioner_link,C.ks],['Warlord',b.warlord,'%',b.warlord_link,C.wl],
-    ['Lethality',b.lethality,'%',b.lethality_link,C.leth],['100-kill games',b.hundos,'','',C.kills]];
+    ['Lethality',b.lethality,'%',b.lethality_link,C.leth],['Score',bs.value,'',bs.link,C.score],['100-kill games',b.hundos,'','',C.kills]];
   let h='';
   rows.forEach(([l,v,suf,lk,col])=>{
     if(!v) return;
@@ -450,13 +466,26 @@ function arsenal(d){
   if(!wu.length) return '';
   const max=Math.max(1,...wu.map(w=>w.runs));
   let h='<div class="card"><div class="sechead" style="--c:var(--coral)">Arsenal <small>most played</small></div><div class="ars">'+
-    '<div class="arow hd"><span>Weapon</span><span>Runs</span><span class="an">Avg TD</span><span class="an">Best</span></div>';
+    '<div class="arow hd"><span>Weapon</span><span>Runs</span><span class="an">Avg TD</span><span class="an" title="Average takedowns compared with everyone else on that weapon">vs lounge</span><span class="an best">Best</span></div>';
   wu.forEach(w=>{
+    const v=w.vs_lounge,vs=v==null?'<span class="an" title="Not enough runs to compare yet">–</span>'
+      :'<span class="an" style="color:'+(v>0?'var(--teal)':v<0?'var(--coral)':'var(--mut)')+'">'+(v>0?'+':v<0?'−':'')+num(Math.abs(v),1)+'</span>';
     h+='<div class="arow"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(w.weapon)+'</span>'+
       '<span style="display:flex;align-items:center;gap:8px"><span class="ab" style="flex:1"><span style="width:'+(w.runs/max*100).toFixed(1)+'%"></span></span><span style="font-size:11.5px;color:var(--mut);min-width:24px">'+num(w.runs)+'</span></span>'+
-      '<span class="an" style="color:var(--ink)">'+num(w.avg_td,1)+'</span><span class="an">'+num(w.best_td)+'</span></div>';
+      '<span class="an" style="color:var(--ink)">'+num(w.avg_td,1)+'</span>'+vs+'<span class="an best">'+num(w.best_td)+'</span></div>';
   });
   return h+'</div></div>';
+}
+
+function sides(d){
+  const s=d.sides;
+  if(!s) return '';
+  const one=(k,l,col)=>{const x=s[k];
+    return '<div class="side tint" style="--c:'+col+'"><div class="sn">'+l+'<small>'+num(x.games)+' runs</small></div><div class="sv">'+
+      [['Avg TD',num(x.avg_td,1)],['Avg kills',num(x.avg_kills,1)],['Avg deaths',num(x.avg_deaths,1)],['K/D',num(x.kd,2)],['Warlord',x.warlord==null?'–':num(x.warlord,1)+'%']]
+        .map(([n,v])=>'<div><b>'+v+'</b>'+n+'</div>').join('')+'</div></div>';};
+  return '<div class="card"><div class="sechead" style="--c:var(--blue)">Attack vs defence</div><div class="sides">'+
+    one('Attack','Attack','var(--coral)')+one('Defense','Defence','var(--blue)')+'</div></div>';
 }
 
 function honours(d){
@@ -517,6 +546,7 @@ function render(d){
     pair(arsenal(d),honours(d))+
     feats(d)+
     boards(d)+
+    sides(d)+
     maps(d)+
     pair(chivgamis(d),peasant(d));
   loadRivals();
