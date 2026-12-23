@@ -15,6 +15,7 @@ titles, and a sardonic AI personality. Hosted on Railway, auto-deploys from
 | `utils/db.py` | The only file that talks to Postgres. Pool, TTL cache, targeted queries, schema/index bootstrap (`_ensure_schema` / `_ensure_indexes`). |
 | `utils/helpers.py` | AI clients (OpenAI chat + Gemini vision), `butler_complete` (the single Butler chat call path), vision scorecard parser, nerve-centre logging/alerts, milestone detection, shared shutdown state. |
 | `utils/parsing.py` | Pure caption to (weapon, subclass) parser, plus `md_safe()` — strips `[`/`]` from a user-controlled name before it goes into a markdown `[text](url)` link, so a crafted display name can't inject its own hyperlink into a board/card/blurb. Unit-tested. |
+| `utils/intent.py` | Pure: what kind of message the Butler is looking at (rules question, seasonal question, attempt to change his voice, unprompted request) and `split_flag` for feedback. Whole-word matching: never go back to `word in text` ("drank" matched "rank"). A rules answer gets NO stats, so when unsure prefer data. Unit-tested. |
 | `utils/grounding.py` | Pure anti-fabrication check: `ungrounded_numbers(reply, context)` flags material numbers the Butler cites that aren't in the context it was given (year-shaped values excluded). Log-only — never rewrites a reply; feeds the fabrication signal in the event log + weekly rollup. Unit-tested. |
 | `utils/ranks.py` | Pure rank/title/Hundred-Handed math. Unit-tested. |
 | `utils/tilt.py` | Pure lobby-difficulty ladder: raw kill gap to band to tiered valor marks. Single source for the difficulty label and the mark payout, so they cannot drift. Unit-tested. |
@@ -269,6 +270,10 @@ Sheets era). Cogs index into them positionally. Key maps:
   relevant question (per-weapon TDs → TD questions; per-weapon ratings → rating
   questions). Match a player's board rows on EITHER discord_id OR name (a stale
   non-blank id or a name variant will otherwise miss their own boards).
+- Feedback: a reply marked EYEBALL, or one that promises to tell the Manager, posts the player's
+  message to the feedback channel (`PersonalityCog._post_feedback`, one per player per 10 minutes).
+- No stats tool covers the season, titles or bounty, so for `intent.is_seasonal` questions the tool
+  prompt also carries the built context.
 - Butler stats answers now run on TWO paths, tool-first with a context fallback.
   A data question (`_looks_like_data_question`) first tries `helpers.butler_answer_with_tools`,
   which hands the model the `utils/butler_tools.py` toolset and lets it CALL tools to

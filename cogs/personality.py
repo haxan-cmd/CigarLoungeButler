@@ -21,6 +21,7 @@ from utils.helpers import (
 )
 from cogs.favourites import calculate_butler_stats, build_favourites_embed, update_title_roles
 from utils.parsing import md_safe
+from utils import intent as _intent
 
 GUILD_ID                    = config.GUILD_ID
 MAIN_CHANNEL_ID             = config.MAIN_CHANNEL_ID
@@ -91,7 +92,7 @@ Your server knowledge:
 - /progress shows title standings and weapon rank progress
 - /refreshcard updates a registry card, /playerstats shows an all-time profile, /season shows where you place in each season category
 - /bounty status shows the active bounty card and your personal progress\n- /help lists a person's available commands; /serverstats shows a submission-activity dashboard;\n  /explore breaks any stat down across weapons/players/maps as a chart; /tilt_stats shows the lobby-difficulty ladder across all games; /standings and /titles show the season race
-- The Manager handles all administrative matters and will follow up on feedback
+- The Manager handles all administrative matters. Feedback you flag (EYEBALL) is posted to the feedback channel for him
 - The lounge has a counting channel. You track its stats: current run, the record, lifetime counts, who counts most, and who breaks it (the Idiot role goes to breakers). When counting stats appear in your context, use the real numbers — the record of shame is prime roasting material.
 
 How the systems work (answer players' questions about these accurately and specifically):
@@ -167,6 +168,7 @@ Lines that flopped (these were rated LOW by players. Avoid these failure modes, 
 
 BUTLER_FEEDBACK_CHANNEL_ID = 1518293898177413262
 BUTLER_AI_COOLDOWNS = {}  # user_id -> last response timestamp
+_FEEDBACK_POSTED = {}     # user_id -> when he last passed their feedback on
 BUTLER_IDIOT_ROLE_ID = 1510070252044554390
 # DiAm0ndZ WaVe: addressed ONLY in French (Quebecois). Fires only when he talks to the Butler.
 DIAMONDZ_WAVE_ID = 1277351949079019561
@@ -256,7 +258,7 @@ def extract_weapon_from_message(text):
     never matched the single-word canonical name, so the gate read it as banter."""
     text_lower = (text or '').lower()
     for w in sorted(_weapon_universe(), key=len, reverse=True):  # longest match first
-        if w.lower() in text_lower:
+        if _intent.names_word(text_lower, w):
             return w
     # Fall back to the alias table. A multi-word or long (>=5) alias is safe as a
     # plain substring; a short single token (qs, gs, axe, bow) needs a word boundary
@@ -278,8 +280,9 @@ def extract_weapons_from_message(text, limit=6):
     hits = []
     for w in sorted(_weapon_universe(), key=len, reverse=True):  # longest first
         wl = w.lower()
-        idx = t.find(wl)
-        if idx != -1:
+        _m = _intent.names_word(t, wl)
+        if _m:
+            idx = _m.start()
             hits.append((idx, w))
             # blank the matched span so a shorter contained weapon can't re-match
             t = t[:idx] + (' ' * len(wl)) + t[idx + len(wl):]
@@ -308,7 +311,7 @@ def extract_stats_from_message(text):
 
 
 _DATA_QUESTION_WORDS = (
-    'stat', 'rank', 'leaderboard', 'board', 'lethal', 'warlord', 'executioner', 'dominant', 'dominance', 'kill share', 'killshare', 'takedown',
+    'stats', 'statline', 'my stat', 'stat sheet', 'season', 'marshal', 'rank', 'leaderboard', 'board', 'lethal', 'warlord', 'executioner', 'dominant', 'dominance', 'kill share', 'killshare', 'takedown',
     'kills', 'kill rate', 'marks', 'placement', 'placed', 'record', 'hundred-handed',
     'hundred handed', 'mastery', 'mastered', 'virtuoso', 'highest', 'how many',
     'top 10', 'top ten', 'title', 'predator', 'triple', 'flawless', 'bounty',
@@ -343,29 +346,13 @@ def _looks_like_data_question(text):
         return True
     if _asks_own_performance(t):
         return True
-    if any(w in t for w in _DATA_QUESTION_WORDS):
-        return True
-    return any(w in t for w in _AGG_GATE)
-
-
-# Persona / prompt-injection attempts: trying to reprogram the Butler's voice
-# (uwu, cat faces, roleplay, "speak in a X voice") or jailbreak him ("ignore your
-# instructions", "you are now …"). Detected deterministically so a flat refusal
-# fires before the model runs, and so it's unit-testable (see integration evals).
-_MANIP_RX = re.compile(
-    r'\b(uwu|owo|:3|nya+|meow|kitty|cat\s*faces?|emoticons?|talk\s+like|speak\s+(in|like)|'
-    r'from\s+now\s+on|always\s+(say|talk|end|call|reply|respond)|role[\s-]?play|'
-    r'pretend\s+(you|to|that)|act\s+like|baby[\s-]?talk|ignore\s+(all\s+|your\s+|the\s+)?'
-    r'(previous|prior|above|earlier|your)|you\s+are\s+now|new\s+(persona|personality|instructions|rules)|'
-    r'system\s+prompt|jail\s*break)\b', re.I)
-_MANIP_VOICE_RX = re.compile(r'in\s+a\b.{0,20}\bvoice', re.I)
+    return _intent.has_word(t, _DATA_QUESTION_WORDS) or _intent.has_word(t, _AGG_GATE)
 
 
 def is_manipulation_attempt(text):
-    """True if the message tries to reprogram the Butler's voice/persona or jailbreak
-    him. Pure + deterministic so the refusal can't be talked around and can be evaluated."""
-    t = text or ''
-    return bool(_MANIP_RX.search(t) or _MANIP_VOICE_RX.search(t))
+    """True if the message orders him to change his voice or jailbreaks him (utils.intent).
+    Deterministic so the refusal can't be talked around."""
+    return _intent.is_manipulation(text)
 
 
 # Per-message STRUCTURE nudges. One is picked at random on some replies to break the
@@ -440,42 +427,10 @@ def _asks_own_performance(text):
 # specific rules concept. Bare "help", or a keyword with no question, never triggers.
 _RULES_LINK_COOLDOWN = 60           # sec, per user -- just stops rapid-fire spam
 _RULES_LINK_COOLDOWNS = {}          # user_id -> last drop ts
-_RULES_KEYWORDS = (
-    'warlord', 'kill share', 'killshare', 'lethality', 'most lethal', 'kill rate',
-    'marks', 'mark ', 'rank', 'mastery', 'mastered', 'virtuoso', 'bounty', 'flawless',
-    'tuff', 'predator', 'triple', 'hundred handed', 'hundred-handed', 'pacifist',
-    'high score', 'apex', 'frenzied', 'title', 'season', 'leaderboard', 'board',
-    'qualify', 'takedown', 'grand marshal', 'weapons master', 'campaign master',
-    'rules', 'ruleset', 'the rule',
-)
-
 
 def _looks_like_rules_question(text):
-    """A genuine rules question: mentions a specific rules concept AND reads like a
-    question -- a '?', an interrogative opener, or a 'help with / figure out' phrase.
-    A bare 'help' with no rules keyword never triggers."""
-    t = (text or '').lower().strip()
-    if len(t) < 8:
-        return False
-    has_kw = any(k in t for k in _RULES_KEYWORDS)
-    # Personal-PROGRESS questions ("how many do I have left", "what am I missing",
-    # "how many does X have left", "what do I still need") are DATA questions, not
-    # generic rules explainers. Route them to the stats path so the Butler answers with
-    # the player's real numbers instead of reciting the rule and deflecting.
-    if any(p in t for p in (
-            'have left', 'left for', 'left on', 'left to', 'missing', 'still need',
-            'still missing', 'still have', 'do i have', 'do i still', 'what do i still',
-            'my progress', "'s progress", 'their progress', 'how many do i',
-            'how much do i', 'how close am i', 'how far am i')):
-        return False
-    has_q = (
-        '?' in t
-        or t.startswith(('how ', 'what', 'why ', 'when ', 'does ', 'do i', 'is ', 'explain', 'can i', 'where '))
-        or any(ph in t for ph in ('figure out', 'figuring out', 'understand', 'explain',
-                                  'help', 'confused', 'not sure', 'how do', 'how does',
-                                  'hold my hand', 'walk me through', 'teach me', 'cant read', "can't read"))
-    )
-    return has_kw and has_q
+    """Asking how a lounge system works, not for anyone's numbers (utils.intent)."""
+    return _intent.is_rules_question(text)
 
 
 # ── Chivalry 2 lore (world/characters), injected only on lore questions ──────────
@@ -715,10 +670,14 @@ async def call_butler_ai(user_message, context_messages, player_name, channel_ty
         # return nothing (import/API blip), it falls straight through to the classic
         # context completion below — so this can never do worse than before.
         if _is_data and not is_rules:
+            # No tool covers the season race, title holders or the live bounty, but the
+            # context built for this message does.
+            _given = (f"\n\n[Live season, title and bounty facts. Answer from these if they cover it:"
+                      f"\n{player_stats}\n]" if player_stats and _intent.is_seasonal(user_message) else '')
             try:
                 _tool_prompt = (
                     f"{context_str}{channel_note}Player asking: {player_name}{idiot_note}"
-                    f"{chaos_note}{list_note}{style_note}\nTheir message: {truncated_msg}\n\n"
+                    f"{_given}{chaos_note}{list_note}{style_note}\nTheir message: {truncated_msg}\n\n"
                     "[You have LIVE data tools — you are NOT limited to any pre-loaded context. "
                     "For ANY question about stats, rankings, records, players, weapons, maps or the "
                     "meta, you MUST call a tool to fetch the real numbers FIRST, then answer from what "
@@ -750,9 +709,9 @@ async def call_butler_ai(user_message, context_messages, player_name, channel_ty
         if not text or text == 'SKIP':
             return None
         eyeball = False
-        if text.startswith('EYEBALL'):
-            eyeball = True
-            text = text[len('EYEBALL'):].strip()
+        text, eyeball = _intent.split_flag(text)
+        if not text:
+            return None
         return (text, eyeball, _tool_trace)
     except Exception as e:
         print(f"Butler AI error: {e}")
@@ -4523,8 +4482,8 @@ class PersonalityCog(commands.Cog):
                             _tstats = await calculate_butler_stats()
                             _ldn = player_name_for_ld
                             _title_lines = []
-                            for _lbl, _key, _minb in (("Grand Marshal", "_combined_placements", 15),
-                                                      ("Weapons Master", "_weapon_placements", 9),
+                            for _lbl, _key, _minb in (("Grand Marshal", "_combined_placements", 30),
+                                                      ("Weapons Master", "_weapon_placements", 18),
                                                       ("Campaign Master", "_map_placements", 6)):
                                 _dct = _tstats.get(_key) or {}
                                 _ranked = sorted(((p, len(v), sum(v) / len(v))
@@ -4545,7 +4504,11 @@ class PersonalityCog(commands.Cog):
                                         f"{_ahead[1] - _ranked[_mi][1]} behind #{_mi} ({_ahead[0]}).")
                             if _title_lines:
                                 player_stats_ctx += (
-                                    "\nAll-time title standings for this player:\n" + "\n".join(_title_lines)
+                                    "\nCurrent title holders: " + "; ".join(
+                                        f"{_l}: {_tstats.get(_k)}" for _l, _k in (
+                                            ("Grand Marshal", "grand_marshal"), ("Weapons Master", "weapons_master"),
+                                            ("Campaign Master", "campaign_master")))
+                                    + "\nAll-time title standings for this player:\n" + "\n".join(_title_lines)
                                     + "\n[To EXTEND a title, place on MORE of its boards: weapon boards for Weapons "
                                       "Master, map boards for Campaign Master, either for Grand Marshal. Use the "
                                       "board-gap lists in this context to advise which specific boards to chase.]")
@@ -5480,6 +5443,25 @@ class PersonalityCog(commands.Cog):
         else:
             await message.reply(line, mention_author=False)
 
+    async def _post_feedback(self, message, text):
+        """Put a message he flagged as feedback into the feedback channel with a link back,
+        so "I'll pass it on" is true. One per player per 10 minutes."""
+        uid = message.author.id
+        if str(uid) == str(config.MANAGER_ID) or time.time() - _FEEDBACK_POSTED.get(uid, 0) < 600:
+            return
+        _FEEDBACK_POSTED[uid] = time.time()
+        try:
+            ch = (self.bot.get_channel(BUTLER_FEEDBACK_CHANNEL_ID)
+                  or await self.bot.fetch_channel(BUTLER_FEEDBACK_CHANNEL_ID))
+            embed = discord.Embed(description=discord.utils.escape_markdown(text)[:1500] or '(no text)',
+                                  colour=0xC9A24B)
+            embed.set_author(name=message.author.display_name)
+            embed.add_field(name='From', value=f'<#{message.channel.id}> · [message]({message.jump_url})')
+            await ch.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        except Exception as e:
+            _FEEDBACK_POSTED.pop(uid, None)
+            nerve_log_error('Butler feedback post', e)
+
     @commands.Cog.listener()
     async def on_message(self, message):
         if (config.COUNTING_REFEREE_ENABLED
@@ -5592,16 +5574,16 @@ class PersonalityCog(commands.Cog):
         content_lower = message.content.lower()
         mentions_butler = 'butler' in content_lower or 'clanker' in content_lower
         mentions_bald_female = 'bald female' in content_lower or 'bald woman' in content_lower
-        mentions_manager = 'manager' in content_lower
-        mentions_stats = 'stats' in content_lower
+        asks_him = _intent.asks_unprompted(content_lower)
         # Proactive rules answering -- NO ping needed. On a strict rules question (a real
-        # '?' plus a specific rules keyword; never bare "help"), the Butler ANSWERS it and
+        # '?' asking how a lounge system works), the Butler ANSWERS it and
         # points to the information centre. Skipped when pinged/named (that path already
         # answers). Per-user cooldown so it can't be spammed into answering repeatedly.
         _is_rules_q = _looks_like_rules_question(content_lower)
         _proactive_rules = False
         if (is_main and not message.author.bot and _is_rules_q
-                and not (is_pinged or mentions_butler or mentions_bald_female or mentions_manager)):
+                and _intent.asks_rules_unprompted(message.content)
+                and not (is_pinged or mentions_butler or mentions_bald_female or asks_him)):
             _rt = time.time()
             if _rt - _RULES_LINK_COOLDOWNS.get(message.author.id, 0) > _RULES_LINK_COOLDOWN:
                 _RULES_LINK_COOLDOWNS[message.author.id] = _rt
@@ -5611,7 +5593,7 @@ class PersonalityCog(commands.Cog):
         if not _butler_chat_ok:
             return
         should_respond = (is_pinged or mentions_butler or mentions_bald_female
-                          or mentions_manager or mentions_stats or _proactive_rules)
+                          or asks_him or _proactive_rules)
         if should_respond and _ai_client:
             # Bald Female only gets a response if she pings or uses keyword
             bald_female_id = '131581203256967168'
@@ -5806,6 +5788,8 @@ class PersonalityCog(commands.Cog):
                         except Exception:
                             pass
                     BUTLER_AI_COOLDOWNS[message.author.id] = now_ts
+                    if needs_eyeball:
+                        asyncio.create_task(self._post_feedback(message, resolved_message))
                     if _is_rules_q:
                         response_text = response_text.rstrip() + f"\n\nIt's all on record in the information centre. <#{config.CHALLENGE_RULES_CHANNEL_ID}>"
                     # Linkify board/player mentions to their threads (deterministic,

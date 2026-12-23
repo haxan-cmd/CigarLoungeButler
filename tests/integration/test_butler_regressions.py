@@ -80,3 +80,45 @@ def test_season_end_clamps_short_month():
 
 def test_season_end_handles_missing_start():
     assert estimate_season_end(None) == (None, None)
+
+
+# INCIDENT: "I'll pass the feedback to the Manager" went nowhere.
+def test_flagged_feedback_is_posted_once(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+    import cogs.personality as per
+    sent = []
+
+    class Ch:
+        async def send(self, **kw):
+            sent.append(kw)
+    monkeypatch.setattr(per, '_FEEDBACK_POSTED', {})
+    cog = NS(bot=NS(get_channel=lambda cid: Ch() if cid == per.BUTLER_FEEDBACK_CHANNEL_ID else None))
+
+    def msg(uid):
+        return NS(author=NS(id=uid, display_name='DC'), channel=NS(id=5), jump_url='https://discord.com/x')
+
+    async def go():
+        await per.PersonalityCog._post_feedback(cog, msg(1), 'factor out people with few runs')
+        await per.PersonalityCog._post_feedback(cog, msg(1), 'again')
+        await per.PersonalityCog._post_feedback(cog, msg(per.config.MANAGER_ID), 'mine')
+    asyncio.run(go())
+    assert len(sent) == 1 and 'few runs' in sent[0]['embed'].description
+    assert sent[0]['allowed_mentions'].everyone is False
+
+
+# INCIDENT: a season question reached the tools, which know nothing about seasons.
+def test_season_facts_reach_the_tool_prompt(monkeypatch):
+    import asyncio
+    import cogs.personality as per
+    seen = {}
+
+    async def fake(system, prompt, *a, **k):
+        seen['p'] = prompt
+        return "EYEBALL\nDC leads.", ''
+    monkeypatch.setattr(per, '_ai_client', object())
+    monkeypatch.setattr(per, '_butler_answer_with_tools', fake)
+    out = asyncio.run(per.call_butler_ai("who leads the season right now?", [], 'X', player_stats='Season: 1. DC 20 GP'))
+    assert 'DC 20 GP' in seen['p'] and out[:2] == ('DC leads.', True)
+    asyncio.run(per.call_butler_ai("best messer game?", [], 'X', player_stats='Season: 1. DC 20 GP'))
+    assert 'DC 20 GP' not in seen['p']
