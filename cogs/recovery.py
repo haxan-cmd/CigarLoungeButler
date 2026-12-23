@@ -173,12 +173,7 @@ async def _find_blurb(channel, original_id, me_id):
 def _lobby_line(row):
     """The lobby difficulty line, from the stored team totals."""
     try:
-        raw = _tilt.raw_tilt(int(row[25]), int(row[26]))
-        if raw is None:
-            return None
-        band = _tilt.band(_tilt.adjusted(raw, row[5], row[6]))
-        side = {'Attack': ' · atk', 'Defense': ' · def'}.get(_tilt.orientation(row[5], row[6]), '')
-        return f"{band['emoji']} {band['name']} lobby ({raw:+d}%{side})"
+        return _tilt.lobby_line(int(row[25]), int(row[26]), row[5], row[6])
     except (ValueError, TypeError, IndexError):
         return None
 

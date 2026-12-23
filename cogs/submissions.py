@@ -16,6 +16,7 @@ from utils.feats import is_triple_run, derive_stat_feats, tilt_mark
 from utils.validation import impossible_submission_reason
 import io
 import utils.tilt as _tilt_mod
+from utils import sides as _sides
 
 # ── Submission queue / lock (was in utils.sheets, now local) ──────────────────
 _submission_queues: dict  = {}
@@ -2299,6 +2300,36 @@ async def _apply_edit_inner(interaction, ev):
                 swallow(_e, "edit team-total re-derive")
     except Exception as _e_old:
         print(f"[EDIT] pre-edit lookup error: {_e_old}")
+    # If the scorecard was first read from someone on the other team, turn the lobby round:
+    # totals, difficulty, teammates and the shares all came from the wrong side.
+    _new_lobby_line = None
+    try:
+        _full = await _db.get_full_submission_by_link(ev.message_link) if ev.submission_row else None
+        if _full:
+            _oldf = (_full[6] or '').strip()
+            _nums = [int(x) if str(x or '').strip().isdigit() else None for x in (_full[25], _full[26])]
+            _fix = _sides.fix_saved(
+                (await _db.get_all_rosters()).get(str(ev.submission_row)), _nums[0], _nums[1],
+                ev.takedowns, ev.kills,
+                _oldf != ev.faction and _oldf in (config.MAP_FACTIONS.get(ev.map_name) or ()))
+            if _fix:
+                _roster, _tilt = _fix.pop('roster', None), _fix.pop('tilt', None)
+                if _roster is not None:
+                    await _db.save_submission_roster(ev.submission_row, _roster)
+                await _db.update_submission_lobby(ev.submission_row, **_fix)
+                ev.second_place_td = _fix.get('second_place_td', ev.second_place_td)
+                ev.best_teammate_kill = _fix.get('best_teammate_kill', ev.best_teammate_kill)
+                _team_total = _fix.get('team_total_kills', _team_total)
+                if _tilt is not None:
+                    _b = _tilt_mod.band(_tilt_mod.adjusted(_tilt, ev.map_name, ev.faction))
+                    ev.feats = [f for f in ev.feats if f not in ('Uphill', 'Outmatched', 'Brutal')]
+                    if _b['tag'] and _b['marks'] > 0 and not (ev.kills == 0 and ev.takedowns <= 10):
+                        ev.feats.append(_b['tag'])
+                    _new_lobby_line = _tilt_mod.lobby_line(
+                        _fix['team_total_kills'], _fix['enemy_total_kills'], ev.map_name, ev.faction)
+                print(f"[EDIT] turned the lobby round for {ev.message_link}: {_fix}")
+    except Exception as _e_side:
+        print(f"[EDIT] side check failed: {_e_side!r}")
     try:
         if ev.submission_row:
             feats_str = ", ".join(ev.feats) if ev.feats else "None"
@@ -2569,7 +2600,9 @@ async def _apply_edit_inner(interaction, ev):
         except Exception:
             _cur_desc = _blurb_desc(ev._message)
         _tl = re.search(r'\*((?:🍼|🟢|🟡|🟠|🔴)[^*\n]*lobby[^*\n]*)\*', _cur_desc or '')
-        if _tl:
+        if _new_lobby_line:
+            _stat_lines.append(_new_lobby_line)
+        elif _tl:
             _stat_lines.append(_tl.group(1))
         elif getattr(ev, 'lobby_line', None):
             _stat_lines.append(ev.lobby_line)
@@ -3013,6 +3046,14 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
     )
     from cogs.favourites import calculate_butler_stats, update_title_roles, build_favourites_embed
     feats = []
+    # If the player corrected the numbers, find the row they meant: it may be on the other
+    # team, and the name and score read belong to whoever was picked by mistake.
+    _own_name = (vision_data or {}).get('name')
+    if vision_data:
+        try:
+            _own_name = _sides.fix_vision(vision_data, takedowns, kills)
+        except Exception as _sfe:
+            print(f"[SIDES] could not check the row: {_sfe!r}")
     _score = (vision_data or {}).get('score')
     if not isinstance(_score, int):
         _score = None
@@ -4414,7 +4455,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
             await blurb_commit()
 
         # Auto-learn IGN: if vision read a name from the scoreboard that differs from Discord name, save it
-        _vision_name = (vision_data or {}).get('name')
+        _vision_name = _own_name      # not the name first read, if that was someone else's row
         if _vision_name and _vision_name.strip().lower() != _user_name.strip().lower():
             try:
                 # Guard: never learn a name that already belongs to a DIFFERENT player.

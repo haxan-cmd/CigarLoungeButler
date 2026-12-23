@@ -2442,7 +2442,8 @@ async def get_submissions_since(minutes: int = 60) -> list[list]:
 async def update_submission_lobby(submission_id: int, team_kill_share=None, team_td_share=None,
                                   second_place_td=None, total_lobby_kills=None,
                                   team_total_kills=None, enemy_total_kills=None,
-                                  best_teammate_kill=None):
+                                  best_teammate_kill=None, team_size=None, team_rank=None,
+                                  team_td_ratio=None):
     """Write the whole-lobby / rating columns onto a submission — the fields that only a
     full scoreboard read produces (Kill Share, Warlord, TUFF, lobby difficulty). Used by
     the reparse tool to restore ratings that manual entry never captured. Only non-None
@@ -2451,7 +2452,8 @@ async def update_submission_lobby(submission_id: int, team_kill_share=None, team
     for _col, _v in (('team_kill_share', team_kill_share), ('team_td_share', team_td_share),
                      ('second_place_td', second_place_td), ('total_lobby_kills', total_lobby_kills),
                      ('team_total_kills', team_total_kills), ('enemy_total_kills', enemy_total_kills),
-                     ('best_teammate_kill', best_teammate_kill)):
+                     ('best_teammate_kill', best_teammate_kill), ('team_size', team_size),
+                     ('team_rank', team_rank), ('team_td_ratio', team_td_ratio)):
         if _v is not None:
             _vals.append(_v)
             _sets.append(f"{_col}=${len(_vals)}")

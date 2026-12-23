@@ -18,6 +18,7 @@ titles, and a sardonic AI personality. Hosted on Railway, auto-deploys from
 | `utils/grounding.py` | Pure anti-fabrication check: `ungrounded_numbers(reply, context)` flags material numbers the Butler cites that aren't in the context it was given (year-shaped values excluded). Log-only — never rewrites a reply; feeds the fabrication signal in the event log + weekly rollup. Unit-tested. |
 | `utils/ranks.py` | Pure rank/title/Hundred-Handed math. Unit-tested. |
 | `utils/tilt.py` | Pure lobby-difficulty ladder: raw kill gap to band to tiered valor marks. Single source for the difficulty label and the mark payout, so they cannot drift. Unit-tested. |
+| `utils/sides.py` | Pure: which side of the scoreboard the submitter is on. When the reader picked someone else's row (aliases), corrected numbers locate the real one and turn teammates, enemies, totals and difficulty round. Used by finalise (`fix_vision`) and edits (`fix_saved`). Unit-tested. |
 | `utils/challenges.py` | Pure parser for bounty special-challenge strings. Unit-tested. |
 | `utils/feats.py` | Pure feat/mark derivation (triple, stat feats, tilt valor mark). Shared by the finalise and edit paths. Unit-tested. |
 | `utils/boards.py` | Pure board classification — THE single source of truth for which boards are feat/weapon/map/kills, which count toward the board titles (`non_weapon_feat_boards()`), and each board's score unit (`board_unit()`). Route new board-name checks through here, not hand-typed sets. Unit-tested. |

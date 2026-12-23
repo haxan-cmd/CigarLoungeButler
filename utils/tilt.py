@@ -72,6 +72,16 @@ def band(adjusted_tilt):
     return {'name': name, 'emoji': emoji, 'marks': marks, 'tag': tag}
 
 
+def lobby_line(team_total, enemy_total, map_name, faction):
+    """The post's difficulty line, e.g. "🟠 Outmatched lobby (-39% · def)", or None."""
+    raw = raw_tilt(team_total, enemy_total)
+    if raw is None:
+        return None
+    b = band(adjusted(raw, map_name, faction))
+    side = {'Attack': ' · atk', 'Defense': ' · def'}.get(orientation(map_name, faction), '')
+    return f"{b['emoji']} {b['name']} lobby ({raw:+d}%{side})"
+
+
 def tag_marks():
     """{feat_tag: bonus_marks} for every band that carries a tag. The mark calc
     reads the feats column, so this is how a stored tag maps back to marks."""

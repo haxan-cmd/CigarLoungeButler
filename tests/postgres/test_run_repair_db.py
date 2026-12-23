@@ -146,3 +146,34 @@ def test_interrupted_edit_is_left_for_repair(monkeypatch, world):
             assert len(await db.get_unfinished_submissions()) == 1
             assert not subs._inflight_rows and not subs._bg_task_refs
     asyncio.run(go())
+
+
+def test_editing_a_run_read_from_the_other_team(monkeypatch, world):
+    """Shieldy's run: submitted from a Mason player's row, already edited to Agatha."""
+    async def go():
+        async with base.database(monkeypatch) as c:
+            when = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=10)
+            rid = await db.add_submission(
+                when, "P2", 2, "Messer", "Raider", "Falmire", "Agatha", 105, 56, 14, False, "Outmatched",
+                LINK, team_kill_share=11.4, second_place_td=68, best_teammate_kill=33,
+                team_total_kills=493, enemy_total_kills=683)
+            await db.save_submission_roster(rid, [
+                {'name': n, 'side': s, 'td': t, 'k': k} for n, s, t, k in (
+                    ("m1", "team", 68, 33), ("m2", "team", 50, 400), ("a1", "enemy", 120, 70),
+                    ("alt", "enemy", 105, 56), ("a2", "enemy", 80, 530))])
+            blurb = Msg(world.chan, 901, [subs._blurb_embed("x\n*🟠 Outmatched lobby (-39% · def)*")], ref=900)
+            world.chan.msgs[901] = blurb
+            view = rec.build_edit_view(await db.get_full_submission_by_link(LINK),
+                                       NS(id=2, display_name="P2"), world.chan.msgs[900], blurb)
+            it = NS(guild=world.guild, user=NS(id=2), client=world.bot, followup=NS(send=AsyncMock()),
+                    response=NS(defer=AsyncMock()))
+            await subs._apply_edit(it, view)
+
+            r = await c.fetchrow("SELECT * FROM submissions WHERE id=$1", rid)
+            assert (r["team_total_kills"], r["enemy_total_kills"]) == (683, 493)
+            assert "Outmatched" not in r["feats"] and r["second_place_td"] == 120
+            assert round(r["team_kill_share"], 1) == 8.2
+            text = blurb.embeds[0].description
+            assert "Favoured lobby (+39% · atk)" in text and "Outmatched" not in text
+            assert "8.2% Kill Share" in text and "Kill Gap" not in text and "**1 Mark**" in text
+    asyncio.run(go())
