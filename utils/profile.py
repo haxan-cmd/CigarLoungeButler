@@ -65,6 +65,9 @@ def own_rows(subs, key, identity):
 # ── career averages + lounge percentiles ─────────────────────────────────────
 
 _STATS = ('avg_td', 'avg_kills', 'kd', 'kill_share', 'warlord', 'lethality', 'avg_score', 'team_top')
+# Runs needed to be ranked. Someone who only posts a few huge games would otherwise sit above
+# people who post everything. web/lab.html's RK_MIN is the same number.
+RANK_MIN_RUNS = 20
 # Not every run has these, so a rank needs this many runs that do: stat -> its run count.
 _SPARSE = {'avg_score': 'score_runs', 'team_top': 'team_runs'}
 
@@ -162,7 +165,7 @@ def lounge_weapon_totals(subs):
     return {w: tuple(t) for w, t in out.items()}
 
 
-def lounge_percentiles(subs, key, identity, min_games=5, results=None):
+def lounge_percentiles(subs, key, identity, min_games=RANK_MIN_RUNS, results=None):
     """For each career stat: {value, rank, of, top_pct} against every player with
     at least `min_games` listed runs. top_pct is the 'top X%' figure (1 = best).
     A stat is None when the player is under min_games or has no value for it.

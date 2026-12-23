@@ -277,7 +277,7 @@ const state={
   galaxy:{x:'aggression',y:'kill_share',colour:'cls',min:10},
   activity:{tz:0},
   // hl = a player to point out, set by the profile page's stat tiles.
-  ranking:{stat:qp.get('stat')||'tilt',min:+qp.get('min')||5,order:qp.get('order')==='asc'?'asc':'desc',
+  ranking:{stat:qp.get('stat')||'tilt',min:+qp.get('min')||0,order:qp.get('order')==='asc'?'asc':'desc',
            agg:['total','games'].indexOf(qp.get('agg'))>=0?qp.get('agg'):'avg',q:'',hl:qp.get('hl')||''},
   weapons:{by:'runs',order:'asc',archer:'hide'},
   boards:{map:'',weapon:'',feat:''},
@@ -370,7 +370,7 @@ function shareUrl(){
   const p=new URLSearchParams(); p.set('view',state.view);
   const map={player:'player',weapon:'weapon',cls:'class',grip:'grip',faction:'faction',map:'map',side:'side',vip:'vip',diff:'diff'};
   for(const k in map){ if(state.filters[k]) p.set(map[k],state.filters[k]); }
-  if(state.view==='ranking'){const k=state.ranking; p.set('stat',k.stat); p.set('min',k.min); p.set('agg',k.agg); p.set('order',k.order); if(k.hl)p.set('hl',k.hl);}
+  if(state.view==='ranking'){const k=state.ranking; p.set('stat',k.stat); if(k.min)p.set('min',k.min); p.set('agg',k.agg); p.set('order',k.order); if(k.hl)p.set('hl',k.hl);}
   return location.origin+location.pathname+'?'+p.toString();
 }
 function buildFilters(){
@@ -952,6 +952,9 @@ function singleGameRanking(stat){
 // its ranking here show the same number and place: K/D and lethality come from career totals
 // (averaging each game's ratio lets one low-death game swamp it), "Top of the team" is a share.
 const RK_DP={kd:2,score:0}, RK_PCT={lethality:1,kill_share:1,warlord:1,team_td_share:1,dominance:1,team_top:1};
+const RK_MIN=20;   // same as RANK_MIN_RUNS in utils/profile.py
+// Unless one is picked: 20 runs, or 5 once filters have narrowed what counts.
+function rkMin(){return state.ranking.min||(activeBits().length?5:RK_MIN);}
 const RK_BY_GAMES={kill_share:1,warlord:1,lethality:1};   // min runs counts every run, as on the profile
 function rkRound(stat,v){const m=Math.pow(10,stat in RK_DP?RK_DP[stat]:1); return Math.round(v*m)/m;}
 function rkFmt(stat,v){const d=stat in RK_DP?RK_DP[stat]:1;
@@ -990,7 +993,7 @@ function renderRanking(){
   const isLobby=state.ranking.stat==='lobby_difficulty';
   if(!isCareer && !isLobby){
     if(state.ranking.agg!=='games')  // Min runs is meaningless when each row IS one game
-      ctrl.appendChild(pickSelect('Min runs',[['1','1+'],['2','2+'],['3','3+'],['5','5+'],['10','10+'],['20','20+']],String(state.ranking.min),function(v){state.ranking.min=+v;renderRanking();}));
+      ctrl.appendChild(pickSelect('Min runs',[['1','1+'],['2','2+'],['3','3+'],['5','5+'],['10','10+'],['20','20+'],['50','50+']],String(rkMin()),function(v){state.ranking.min=+v;renderRanking();}));
     if(state.ranking.stat!=='team_top') ctrl.appendChild(pickSelect('Aggregate',[['avg','Average / run'],['total','Total (sum)'],['games','Single games']],state.ranking.agg,function(v){state.ranking.agg=v;renderRanking();}));
   }
   ctrl.appendChild(pickSelect('Order',[['desc','Highest first'],['asc','Lowest first']],state.ranking.order,function(v){state.ranking.order=v;renderRanking();}));
@@ -1027,7 +1030,7 @@ function renderRanking(){
       players.push({name:nm||did, value:mk, n:mk});
     }
   } else if(_mode==='avg'){
-    players=rkAverage(rows,stat,state.ranking.min);
+    players=rkAverage(rows,stat,rkMin());
   } else {
     const agg={};
     for(const r of rows){
@@ -1036,7 +1039,7 @@ function renderRanking(){
       const key=(r[IDX.did]||'')||('name:'+nm.toLowerCase());
       const a=agg[key]||(agg[key]={key:key,name:nm,sum:0,n:0}); a.name=nm; a.sum+=v; a.n++;
     }
-    players=Object.values(agg).filter(function(a){return a.n>=state.ranking.min;}).map(function(a){return {key:a.key,name:a.name,value:a.sum,n:a.n};});
+    players=Object.values(agg).filter(function(a){return a.n>=rkMin();}).map(function(a){return {key:a.key,name:a.name,value:a.sum,n:a.n};});
   }
   const card=document.createElement('div'); card.className='card';
   let sub, head;
@@ -1046,7 +1049,7 @@ function renderRanking(){
   } else {
     const _lab=stat==='team_top'?'Top of the team %':LABELS[stat];
     head='Player ranking \u00b7 '+_lab;
-    sub=(stat==='team_top'?'Share of games with the most takedowns on their own side':_lab)+' \u00b7 '+(_mode==='total'?'total (sum)':stat==='kd'?'total kills / total deaths':stat==='lethality'?'total kills / total takedowns':stat==='team_top'?'games where the team was read':'per-player average')+' \u00b7 '+players.length+' players (min '+state.ranking.min+' run'+(state.ranking.min===1?'':'s')+')';
+    sub=(stat==='team_top'?'Share of games with the most takedowns on their own side':_lab)+' \u00b7 '+(_mode==='total'?'total (sum)':stat==='kd'?'total kills / total deaths':stat==='lethality'?'total kills / total takedowns':stat==='team_top'?'games where the team was read':'per-player average')+' \u00b7 '+players.length+' players (min '+rkMin()+' run'+(rkMin()===1?'':'s')+')';
     if(isTilt) sub+=' \u00b7 higher = easier lobbies (your team outkilled), lower/negative = harder (outmatched)';
   }
   card.innerHTML='<h3>'+esc(head)+'</h3><div style="color:#8b8f9a;font-size:12px;margin:-4px 0 10px">'+esc(sub)+'</div>';

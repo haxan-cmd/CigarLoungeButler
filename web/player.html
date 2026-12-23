@@ -259,10 +259,11 @@ function strip(d){
   defs.forEach(([k,l,dp,suf,col,tip,from])=>{
     if(c[k]==null) return;
     const pc=p[k];
-    let pt='<div class="p">&nbsp;</div><div class="meter"></div>';
+    const need=d.rank_min||20,have=k==='avg_score'?c.score_runs:k==='team_top'?c.team_runs:c.games;
+    let pt='<div class="p" title="Stats are ranked against the lounge from '+need+' runs"><span>'+(have<need?'Ranked at '+need+' runs':'&nbsp;')+'</span></div><div class="meter"></div>';
     if(pc&&pc.top_pct!=null){
       const fill=Math.max(4,100-pc.top_pct+1);
-      pt='<div class="p" title="'+ordinal(pc.rank)+' of '+pc.of+' players with 5+ runs"><b>top '+pc.top_pct+'%</b><span>'+ordinal(pc.rank)+' / '+pc.of+'</span></div>'+
+      pt='<div class="p" title="'+ordinal(pc.rank)+' of '+pc.of+' players with '+need+'+ runs"><b>top '+pc.top_pct+'%</b><span>'+ordinal(pc.rank)+' / '+pc.of+'</span></div>'+
          '<div class="meter"><span style="width:'+fill+'%"></span></div>';
     }
     const href='/lab?view=ranking&stat='+(LAB[k]||k)+'&hl='+encodeURIComponent(d.name||NAME);

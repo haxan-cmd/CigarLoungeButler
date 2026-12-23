@@ -1792,6 +1792,7 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
         'lobby': lobby,
         'career': _prof.career_stats(rows),
         'percentiles': _prof.lounge_percentiles(subs, key, ident, results=_results),
+        'rank_min': _prof.RANK_MIN_RUNS,
         'weapon_usage': _prof.weapon_usage(rows, _weapon_totals),
         'best_score': _prof.best_score(rows),
         'sides': _prof.side_split(rows),

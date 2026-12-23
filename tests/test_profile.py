@@ -113,8 +113,8 @@ def test_score_and_team_top_only_count_runs_that_have_them():
     assert (st['total_td'], st['total_kills']) == (500, 250)
     # 5 runs but only 4 with a score: shown, not ranked. Nor does it count for others.
     other = [row(str(i), 'Bravo', '2', score='9000') for i in range(5)]
-    assert P.lounge_percentiles(rs + other, '1', IDENT)['avg_score'] is None
-    assert P.lounge_percentiles(rs + other, '2', IDENT)['avg_score']['of'] == 1
+    assert P.lounge_percentiles(rs + other, '1', IDENT, min_games=5)['avg_score'] is None
+    assert P.lounge_percentiles(rs + other, '2', IDENT, min_games=5)['avg_score']['of'] == 1
 
 
 def test_weapon_vs_everyone_else():
@@ -135,3 +135,16 @@ def test_side_split_and_best_score():
     assert P.side_split(att + dfd[:4]) is None
     assert P.best_score(att + dfd) == {'value': 7, 'link': 'L'}
     assert P.best_score(att) is None and P.best_score([]) is None
+
+
+def test_ranking_needs_enough_runs():
+    few = [row(str(i), 'Alpha', '1', td=220) for i in range(P.RANK_MIN_RUNS - 1)]
+    many = [row(str(i), 'Bravo', '2', td=120) for i in range(P.RANK_MIN_RUNS)]
+    assert P.lounge_percentiles(few + many, '1', IDENT)['avg_td'] is None
+    assert P.lounge_percentiles(few + many, '2', IDENT)['avg_td'] == {'value': 120, 'rank': 1, 'of': 1, 'top_pct': 100}
+
+
+def test_website_ranking_uses_the_same_minimum():
+    import pathlib, re
+    page = (pathlib.Path(__file__).parent.parent / 'web' / 'lab.html').read_text(encoding='utf-8')
+    assert int(re.search(r'const RK_MIN=(\d+)', page).group(1)) == P.RANK_MIN_RUNS
