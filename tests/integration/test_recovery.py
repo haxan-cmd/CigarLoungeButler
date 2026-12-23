@@ -170,7 +170,7 @@ def status(monkeypatch):
     posts, saved, ids = {}, {}, iter(range(1, 99))
 
     async def send(text, **k):
-        assert not k.get("silent")      # Discord labels those "@silent"
+        assert k.get("silent")
         i = next(ids)
         posts[i] = text
         return NS(id=i)

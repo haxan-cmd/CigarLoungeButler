@@ -76,7 +76,7 @@ async def _set_status(bot, state, text):
     channel = (bot.get_channel(config.SUBMISSIONS_CHANNEL_ID)
                or await bot.fetch_channel(config.SUBMISSIONS_CHANNEL_ID))
     old = next((p[2] for p in await _db.get_all_index_posts() if p[0] == _STATUS), '')
-    message = await channel.send(text)
+    message = await channel.send(text, silent=True)     # no notification for a 15 second restart
     await _db.upsert_index_post(_STATUS, state, str(message.id))
     if old:
         try:
