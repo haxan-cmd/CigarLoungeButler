@@ -185,10 +185,11 @@ Sheets era). Cogs index into them positionally. Key maps:
   `get_submissions_by_player`, SQL MAX/COUNT). Don't "simplify" them into
   `get_all_*` scans. The TTL cache in db.py (5s) collapses bursts; cached lists
   are shared references, treat them as read-only.
-- `_BOARD_LOCK` (submissions.py) serialises all board read-modify-writes.
-  Any new code that mutates `leaderboard_data` and re-renders should hold it.
-  Whole-server rebuilds go through `leaderboards.rebuild_boards_locked`, which takes it
-  per board while repainting: holding it for minutes made waiting submissions time out.
+- `_BOARD_LOCK` (submissions.py) serialises all board read-modify-writes. It guards DATA only.
+  Never draw while holding it: `_render_board` just queues the board, and workers draw it later
+  from the saved rows (`_draw_board`, one draw per thread at a time via `_draw_lock`). Drawing
+  under the lock is what made submissions time out and lose bounty lines. Don't call
+  `_draw_board` directly, and never take `_BOARD_LOCK` while holding a draw lock.
 - New DB writers on a cached table: decorate with `@_invalidates('table')` (db.py) so the
   cache and `data_version` are bumped AFTER the write too, not just before it.
 - Backups: `tools/restore_backup.py <file>` checks one; `--into <url>` restores it into a

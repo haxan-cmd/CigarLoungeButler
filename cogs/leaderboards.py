@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 # Leaderboard read/write, Discord thread management, and the index builder.
 # update_leaderboards() is the main entry point — called after every submission.
 import asyncio
+import collections
 import json
 import os
 import re as _re
@@ -596,8 +597,7 @@ async def repaint_rate_limited(guild):
         _repaint_due.pop(tid, None)
         for rec in await _get_lb_records():
             if str(rec.get('Thread ID') or '') == str(tid):
-                async with _board_lock():
-                    await _render_board(guild, rec, rec['Leaderboard Name'])
+                await _render_board(guild, rec, rec['Leaderboard Name'])
 
 
 async def _sync_board_messages(thread, embeds, message_ids, msg_content="", close_frame=False):
@@ -798,10 +798,9 @@ def _board_lock():
 
 
 async def _reframe_thread(guild, thread, ordered_boards):
-    """Locked entry point for a thread reframe. Held against submission board writes
-    (same lock) so a reframe and a finalising submission never render one thread at
-    once. /refresh_all reacquires per thread, so queued submissions interleave."""
-    async with _board_lock():
+    """Reframe a thread. Holds that thread's draw lock so a background draw can't touch it
+    at the same time; board data and submissions carry on meanwhile."""
+    async with _draw_lock(thread.id):
         await _reframe_thread_inner(guild, thread, ordered_boards)
 
 
@@ -969,7 +968,6 @@ async def update_leaderboards(interaction, selected_weapon, selected_map, factio
     # Board setup rows (small) fetched once; each board's ENTRIES are read targeted
     # inside the loop via the indexed get_leaderboard_by_board — no full-table scan.
     all_lb_rows = await _get_lb_records()
-    _map_rendered = False  # did the loop below already re-render the submitted map board?
 
     for lb_name, score, top_10, personal_best, unlimited_top50 in updates:
         # Fixed-size top-10 boards (weapon / map / weapon-kills): cap the STORED board to its
@@ -1100,63 +1098,21 @@ async def update_leaderboards(interaction, selected_weapon, selected_map, factio
             pos = board_scores.index(score) + 1
             placements.append((lb_name, pos))
 
-        # Reload just this board (indexed) instead of scanning the whole table
-        board_rows = await _db.get_leaderboard_by_board(lb_name)
-        entries = []
-        for row in board_rows:
-            entries.append({
-                'player': row[1] if len(row) > 1 else '',
-                'did': row[2] if len(row) > 2 else '',
-                'score': int(row[3]) if len(row) > 3 and row[3] else 0,
-                'link': row[4] if len(row) > 4 else '',
-                'weapon': row[5] if len(row) > 5 else '',
-            })
-        # Use the shared prep (same as the reframe path) so the LIVE update renders
-        # identically: weapon/map/kills boards are capped to top-10, Pacifist/Hybrid
-        # get their one-row-per-player dedup. Sorting inline here skipped the cap, so
-        # a board with >10 rows (a stray legacy/backfill duplicate) spilled onto a
-        # second embed on every submission — and /refresh (which DOES use this) only
-        # fixed it until the next run. This converges the two paths.
-        entries = await _sort_board_entries(lb_name, entries)
-
-        show_weapon = lb_name in ("100 Kills", "200 Takedowns")
-        score_prefix = "+" if lb_name == "TUFF" else ""
         lb_row = next((r for r in all_lb_rows if r['Leaderboard Name'] == lb_name), None)
         if not lb_row:
             print(f"No leaderboards DB entry found for: {lb_name}")
             continue
-        is_map = (lb_row.get('Type', '').strip().lower() == 'map') or (' - ' in lb_name and lb_name.split(' - ')[0] in config.MAP_ATTACK_DEFENSE)
-        embeds = await _rated_embeds(lb_name, entries, is_map, None, 0, show_weapon, score_prefix, True)
-        header_content = _map_header(lb_name) if is_map else _board_header(lb_name)
+        await _render_board(guild, lb_row, lb_name)
 
-        thread_id = int(lb_row['Thread ID'])
-        message_ids = [int(m) for m in _re.findall(r'\d{17,20}', str(lb_row['Message ID']))]
-
-        try:
-            thread = guild.get_channel(thread_id) or await guild.fetch_channel(thread_id)
-            new_ids = await _sync_board_messages(thread, embeds, message_ids, msg_content=header_content, close_frame=_is_kills_board(lb_name))
-            if new_ids != message_ids:
-                await _db.update_leaderboard_messages(lb_name, '|'.join(str(m) for m in new_ids))
-            if lb_name == map_lb_name:
-                _map_rendered = True
-        except Exception as e:
-            print(f"Discord update error for {lb_name}: {e}")
-
-    # The map board's Kills / Kill Share / Warlord sections are recomputed LIVE from all
-    # submissions on every render, but the loop above only re-renders the board when this
-    # run's TAKEDOWNS moved the TD ranking. A run that sets a new map KILLS record without
-    # improving the player's takedowns would hit `continue` and never refresh — the
-    # recurring "map kill record didn't update" report. Force one render so the live
-    # sections always reflect the new run (skipped if the loop already did it).
-    if (not _map_rendered and selected_map and str(selected_map).strip()
-            and str(selected_map).strip().lower() != 'none'
+    # The map board's Kills / Kill Share / Warlord sections are computed LIVE from all
+    # submissions when it is drawn, so it needs redrawing even when this run's TAKEDOWNS didn't
+    # move the ranking (the recurring "map kill record didn't update" report). Queued twice is
+    # drawn once.
+    if (selected_map and str(selected_map).strip() and str(selected_map).strip().lower() != 'none'
             and faction and str(faction).strip() and takedowns > 0 and not is_pacifist):
-        try:
-            _mrow = next((r for r in all_lb_rows if r['Leaderboard Name'] == map_lb_name), None)
-            if _mrow:
-                await _render_board(guild, _mrow, map_lb_name)
-        except Exception as _mre:
-            print(f"[BOARD] map live-section refresh error for {map_lb_name}: {_mre}")
+        _mrow = next((r for r in all_lb_rows if r['Leaderboard Name'] == map_lb_name), None)
+        if _mrow:
+            await _render_board(guild, _mrow, map_lb_name)
 
     return any_updated, placements
 
@@ -1527,8 +1483,67 @@ def _thread_board_order(records, thread_id_str):
     return sorted(names, key=lambda nm: (1 if _is_kills_board(nm) else 0, nm))
 
 
+# ── Drawing queue ─────────────────────────────────────────────────────────────
+# _BOARD_LOCK protects the board DATA. Drawing used to happen inside it, and one slow draw
+# (a thread being wiped and reposted, or Discord limiting edits) kept every other run waiting
+# until it timed out. So _render_board only queues: workers draw from the saved rows, one draw
+# per thread at a time, and several requests for one board become a single draw.
+_DRAW_WORKERS = 3
+_draw_queue = collections.OrderedDict()     # board name -> guild
+_drawing = set()                            # names being drawn right now
+_draw_tasks = set()
+_draw_locks = {}                            # thread id -> Lock. Never take _BOARD_LOCK inside one.
+
+
+def _draw_lock(thread_id):
+    return _draw_locks.setdefault(str(thread_id), asyncio.Lock())
+
+
 async def _render_board(guild, lb_row, lb_name):
-    """Re-render a single board's Discord messages from its current DB rows."""
+    """Have a board redrawn from its saved rows, in the background. Returns at once."""
+    _draw_queue.setdefault(lb_name, guild)
+    if len(_draw_tasks) < _DRAW_WORKERS:
+        task = asyncio.create_task(_draw_worker())
+        _draw_tasks.add(task)
+        task.add_done_callback(_draw_tasks.discard)
+
+
+def pending_draws():
+    """Boards still to be drawn, for a restart to pick up."""
+    return list(dict.fromkeys([*_drawing, *_draw_queue]))
+
+
+async def _draw_worker():
+    from utils.helpers import run_capped, nerve_alert, get_bot_ref
+    while True:
+        # A board being drawn right now stays queued: whoever is drawing it comes back for it.
+        lb_name = next((n for n in _draw_queue if n not in _drawing), None)
+        if lb_name is None:
+            break
+        guild = _draw_queue.pop(lb_name)
+        thread_id = None
+        _drawing.add(lb_name)
+        try:
+            rec = next((r for r in await _get_lb_records() if r['Leaderboard Name'] == lb_name), None)
+            if rec:
+                thread_id = str(rec.get('Thread ID') or lb_name)
+                async with _draw_lock(thread_id):
+                    await run_capped(_draw_board(guild, rec, lb_name), 600)
+        except Exception as e:
+            print(f"[DRAW] {lb_name}: {e!r}")
+            if isinstance(e, asyncio.TimeoutError):
+                if thread_id and thread_id.isdigit():
+                    _repaint_due[int(thread_id)] = time.time() + 300
+                await nerve_alert(get_bot_ref(), "slow board drawing (runs are not affected)", f"{lb_name}: {e}")
+        finally:
+            _drawing.discard(lb_name)
+    # Here, not in the done callback: that runs a moment later, and a board queued in between
+    # would see a full set of workers and be left waiting.
+    _draw_tasks.discard(asyncio.current_task())
+
+
+async def _draw_board(guild, lb_row, lb_name):
+    """Draw a single board's Discord messages from its current DB rows."""
     # Peasant has its own table + two-section renderer; route generic refreshes
     # to it so a rebuild can't clobber the custom post with an empty normal render.
     if lb_name == getattr(config, 'PEASANT_BOARD', 'Peasant'):
@@ -1764,10 +1779,8 @@ async def rebuild_score_boards(guild, board_names=None, only_player=None, render
 async def rebuild_boards_locked(guild, board_names=None, force_render=False):
     """rebuild_score_boards for WHOLE-SERVER rebuilds (daily reconcile, /rebuild_boards).
 
-    The row maths runs under the board lock, so a live submission, edit or removal can't
-    race it. Repainting is slow (Discord rate limits), so the lock is then taken one board
-    at a time: holding it throughout made submissions wait past their 120s limit and lose
-    their board placement and bounty credit. Do NOT call while already holding the lock."""
+    The row maths runs under the board lock, so a live submission, edit or removal can't race
+    it. The redraws are queued. Do NOT call while already holding the lock."""
     async with _board_lock():
         summary = await rebuild_score_boards(
             guild, board_names=board_names, render=False, force_render=force_render)
@@ -1776,11 +1789,7 @@ async def rebuild_boards_locked(guild, board_names=None, force_render=False):
         rec = recs.get(nm)
         if not rec:
             continue
-        async with _board_lock():
-            try:
-                await _render_board(guild, rec, nm)
-            except Exception as e:
-                print(f"[REBUILD] render error for {nm}: {e}")
+        await _render_board(guild, rec, nm)
     return summary
 
 
@@ -2000,16 +2009,7 @@ async def submit_manual_pb_score(guild, lb_name, player_name, discord_id, score,
         key=lambda x: x['score'], reverse=True)
     pos = next((i + 1 for i, e in enumerate(entries) if e['did'] == discord_id), None)
 
-    embeds = await _rated_embeds(lb_name, entries, False, None, 0, False, "", True)
-    thread_id = int(lb_row['Thread ID'])
-    message_ids = [int(m) for m in _re.findall(r'\d{17,20}', str(lb_row['Message ID']))]
-    try:
-        thread = guild.get_channel(thread_id) or await guild.fetch_channel(thread_id)
-        new_ids = await _sync_board_messages(thread, embeds, message_ids, close_frame=_is_kills_board(lb_name))
-        if new_ids != message_ids:
-            await _db.update_leaderboard_messages(lb_name, '|'.join(str(m) for m in new_ids))
-    except Exception as e:
-        print(f"[HEALING HORN] board render error: {e}")
+    await _render_board(guild, lb_row, lb_name)
     return (pos, existing_score)
 
 
@@ -3611,28 +3611,27 @@ class LeaderboardsCog(commands.Cog):
         # can't fix a board that ended up out of position (e.g. re-posted after the
         # decorations when its message was deleted) — a reframe always yields a correct
         # frame. Grouped by thread so a multi-board thread is reframed once.
-        async with _board_lock():
-            _done_threads = set()
-            for lb_name in names_to_refresh:
-                if lb_name in _SPECIAL_BOARD_NAMES:
-                    # Own renderer (HH completers / All-Time Titles) — not the generic board
-                    await _render_special_board(interaction.guild, lb_name)
-                    continue
-                lb_row = next((r for r in all_lb_rows if r['Leaderboard Name'] == lb_name), None)
-                if not lb_row:
-                    continue
-                _tid = str(lb_row.get('Thread ID') or '').strip()
-                if not _tid or _tid in _done_threads:
-                    continue
-                _done_threads.add(_tid)
-                try:
-                    guild = interaction.guild
-                    thread = guild.get_channel(int(_tid)) or await guild.fetch_channel(int(_tid))
-                    _order = _thread_board_order(all_lb_rows, _tid)
-                    await _reframe_thread_inner(guild, thread, _order or [lb_name])
-                except Exception as e:
-                    await interaction.edit_original_response(content=f"❌ Error refreshing {lb_name}: {e}")
-                    return
+        _done_threads = set()
+        for lb_name in names_to_refresh:
+            if lb_name in _SPECIAL_BOARD_NAMES:
+                # Own renderer (HH completers / All-Time Titles) — not the generic board
+                await _render_special_board(interaction.guild, lb_name)
+                continue
+            lb_row = next((r for r in all_lb_rows if r['Leaderboard Name'] == lb_name), None)
+            if not lb_row:
+                continue
+            _tid = str(lb_row.get('Thread ID') or '').strip()
+            if not _tid or _tid in _done_threads:
+                continue
+            _done_threads.add(_tid)
+            try:
+                guild = interaction.guild
+                thread = guild.get_channel(int(_tid)) or await guild.fetch_channel(int(_tid))
+                _order = _thread_board_order(all_lb_rows, _tid)
+                await _reframe_thread(guild, thread, _order or [lb_name])
+            except Exception as e:
+                await interaction.edit_original_response(content=f"❌ Error refreshing {lb_name}: {e}")
+                return
 
         await interaction.edit_original_response(content=f"✅ **{', '.join(names_to_refresh)}** reframed successfully.")
 
@@ -4275,7 +4274,7 @@ class LeaderboardsCog(commands.Cog):
         _done_txt = (
             f"✅ Rebuilt **{summary['boards']}** board(s) from submissions. "
             f"Added {summary['added']}, updated {summary['updated']}, "
-            f"evicted {summary['evicted']} beyond top-10.{_sk_txt}"
+            f"evicted {summary['evicted']} beyond top-10.{_sk_txt} Redrawing in the background."
         )
         # A full rebuild can run past the 15-min interaction-token lifetime; the boards
         # still rebuilt fine, only the status reply can't be delivered. Deliver it
@@ -4373,8 +4372,7 @@ class LeaderboardsCog(commands.Cog):
             summary = await rebuild_boards_locked(interaction.guild, force_render=True)
             recs = {r['Leaderboard Name']: r for r in await _get_lb_records()}
             if "Score" in recs:
-                async with _board_lock():
-                    await _render_board(interaction.guild, recs["Score"], "Score")
+                await _render_board(interaction.guild, recs["Score"], "Score")
             from cogs.favourites import refresh_all_time_titles_board
             await refresh_all_time_titles_board(interaction.guild)
         except Exception as e:
@@ -4382,7 +4380,7 @@ class LeaderboardsCog(commands.Cog):
             await say(f"\u26a0\ufe0f The reset itself worked, but repainting stopped early: {e}\n"
                       f"Run `/rebuild_boards full:True` to finish it.")
             return
-        await say(f"\u2705 Done. {summary['boards']} boards repainted."
+        await say(f"\u2705 Done. {summary['boards']} boards are being redrawn over the next few minutes."
                   + ("" if undo else f" **{name}** is saved in the Stats Lab on the website.\n"
                      f"To undo: `/reset_boards archive_as:{name} undo:True`"))
 

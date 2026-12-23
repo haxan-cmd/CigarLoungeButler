@@ -112,6 +112,10 @@ def _log_gemini_usage(response, purpose='vision', model='gemini-2.5-flash'):
 _bot_ref = None
 
 
+def get_bot_ref():
+    return _bot_ref
+
+
 def set_bot_ref(bot):
     global _bot_ref
     _bot_ref = bot

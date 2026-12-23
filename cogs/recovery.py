@@ -315,6 +315,14 @@ class RecoveryCog(commands.Cog):
     async def _requeue_wrong_side(self):
         """Runs whose faction was corrected before edits also turned the lobby round: the post
         still describes the other team. Hand them to the repair loop, which now does."""
+        # One-off, 2026-12-23: three runs whose repair gave up while board drawing blocked
+        # everything, and one Shieldy confirmed was read from the other team.
+        if not any(p[0] == 'requeued_20261223' for p in await _db.get_all_index_posts()):
+            await _db.upsert_index_post('requeued_20261223', 'done', '')
+            stuck = ('1585112461349232800', '1585113535506026497', '1585145760519823371', '1585134422502539365')
+            for row in await _db.get_recent_submissions(48 * 60):
+                if row[12] and row[12].endswith(stuck):
+                    await _db.set_submission_finished(int(row[23]), False)
         channel = await self._channel()
         posts = {}
         async for m in channel.history(limit=1000, after=discord.utils.utcnow() - timedelta(hours=48)):

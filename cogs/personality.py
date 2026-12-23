@@ -1926,6 +1926,12 @@ class PersonalityCog(commands.Cog):
             guild = self.bot.get_guild(GUILD_ID)
             if not guild:
                 return
+            from cogs.leaderboards import _render_board as _queue_draw
+            left = next((p[1] for p in await _db.get_all_index_posts() if p[0] == 'draw_leftover'), '')
+            if left:
+                await _db.upsert_index_post('draw_leftover', '', '')
+                for nm in json.loads(left):
+                    await _queue_draw(guild, None, nm)
             recent = await _db.get_recent_submissions(20)
             if not recent:
                 return
@@ -1944,6 +1950,8 @@ class PersonalityCog(commands.Cog):
                 if mp and fac and mp.lower() != 'none':
                     touched.add(f"{mp} - {fac}")
             healed_feats = []
+            for nm in touched:          # their draw may have died with the last copy
+                await _queue_draw(guild, None, nm)
             if touched:
                 try:
                     summary = await rebuild_boards_locked(guild, board_names=list(touched))

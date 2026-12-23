@@ -1208,6 +1208,14 @@ async def _graceful_shutdown():
         if _left() == 0:
             break
         await asyncio.sleep(0.5)
+    # Boards still queued for drawing: the data is saved, so the next copy just draws them.
+    try:
+        _names = sys.modules['cogs.leaderboards'].pending_draws()
+        if _names:
+            from utils import db as _sdb
+            await asyncio.wait_for(_sdb.upsert_index_post('draw_leftover', json.dumps(_names), ''), 5)
+    except Exception as e:
+        print(f"[SHUTDOWN] could not save pending draws: {e!r}")
     print(f"[SHUTDOWN] Drained ({_left()} remaining). Closing bot.")
     await bot.close()
 

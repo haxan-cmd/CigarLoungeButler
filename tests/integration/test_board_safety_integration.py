@@ -102,7 +102,7 @@ def test_remove_submission_promotes_next_best_run(boards, make_sub, monkeypatch)
     assert {n for n, _ in boards.painted} == {"Messer", "Falmire - Agatha"}
 
 
-def test_whole_server_rebuild_holds_lock_but_releases_between_boards(boards, make_sub):
+def test_whole_server_rebuild_lets_submissions_through(boards, make_sub):
     boards.submissions = [make_sub(td=140, link="GOOD")]
     seen = []
 
@@ -116,7 +116,7 @@ def test_whole_server_rebuild_holds_lock_but_releases_between_boards(boards, mak
         return rebuild.result()
     summary = asyncio.run(go())
     assert sorted(summary['changed_boards']) == ["Falmire - Agatha", "Messer"]
-    assert all(locked for _, locked in boards.painted)
+    assert not any(locked for _, locked in boards.painted)     # drawing never holds the data lock
     assert seen and seen[0] < 2                            # didn't wait for every repaint
 
 
@@ -136,3 +136,63 @@ def test_writers_invalidate_again_after_the_write():
         _db._cache_set('t2', ['old'], _db.data_version('t2'))   # a read inside the gap
     asyncio.run(write())
     assert _db._cache_get('t2') is None
+
+
+@pytest.fixture
+def drawing(monkeypatch):
+    """The real queue, with drawing itself replaced by a recorder."""
+    import cogs.submissions as subs
+    recs = [{'Leaderboard Name': n, 'Type': 'weapon', 'Thread ID': t, 'Message ID': '1'}
+            for n, t in (("Messer", "1"), ("Messer Kills", "1"), ("Maul", "2"))]
+    monkeypatch.setattr(lbs, "_get_lb_records", AsyncMock(return_value=recs))
+    for name, fresh in (("_draw_queue", type(lbs._draw_queue)()), ("_drawing", set()),
+                        ("_draw_tasks", set()), ("_draw_locks", {}), ("_repaint_due", {})):
+        monkeypatch.setattr(lbs, name, fresh)
+    monkeypatch.setattr(subs, "_BOARD_LOCK", asyncio.Lock())
+    log = SimpleNamespace(drawn=[], busy=set(), overlap=False, gate=None)
+
+    async def draw(_guild, rec, name):
+        t = rec['Thread ID']
+        log.overlap |= t in log.busy
+        log.busy.add(t)
+        if log.gate:
+            await log.gate.wait()
+        await asyncio.sleep(0.005)
+        log.busy.discard(t)
+        log.drawn.append(name)
+    monkeypatch.setattr(lbs, "_draw_board", draw)
+    return log
+
+
+async def settle():
+    for _ in range(200):
+        if not lbs.pending_draws():
+            return
+        await asyncio.sleep(0.005)
+
+
+def test_a_stuck_draw_does_not_hold_up_submissions(drawing):
+    async def go():
+        drawing.gate = asyncio.Event()                      # Discord isn't answering
+        for _ in range(5):                                  # five runs in a row
+            async with lbs._board_lock():
+                await asyncio.wait_for(lbs._render_board(None, None, "Messer"), 0.1)
+        assert lbs.pending_draws() == ["Messer"]            # saved for a restart
+        drawing.gate.set()
+        await settle()
+    asyncio.run(go())
+    assert drawing.drawn == ["Messer", "Messer"]            # the stuck one, then all the rest at once
+
+
+def test_draws_in_one_thread_never_overlap_and_a_late_change_is_drawn(drawing):
+    async def go():
+        for n in ("Messer", "Messer Kills", "Maul"):
+            await lbs._render_board(None, None, n)
+        await asyncio.sleep(0.002)
+        await lbs._render_board(None, None, "Messer")       # changed while being drawn
+        await settle()
+        await lbs._render_board(None, None, "Maul")         # idle workers start again
+        await settle()
+    asyncio.run(go())
+    assert not drawing.overlap
+    assert sorted(drawing.drawn) == ["Maul", "Maul", "Messer", "Messer", "Messer Kills"]
