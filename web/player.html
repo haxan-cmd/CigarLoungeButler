@@ -69,6 +69,8 @@ a{color:var(--gold)}
 .stat{border-radius:12px;padding:12px 14px 11px;position:relative;overflow:hidden;
   background:linear-gradient(180deg,color-mix(in srgb,var(--c) 13%,transparent),transparent 75%),var(--panel);
   border:1px solid color-mix(in srgb,var(--c) 30%,var(--grid))}
+a.stat{color:var(--ink);text-decoration:none;transition:border-color .15s,transform .15s}
+a.stat:hover,a.stat:focus-visible{border-color:var(--c);transform:translateY(-1px)}
 .stat .l{font-size:11.5px;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
 .stat .l small{font-size:11px;opacity:.8;white-space:nowrap}
 .stat .v{font-size:22px;font-weight:700;margin:2px 0 6px}
@@ -248,6 +250,7 @@ function hero(d){
 
 function strip(d){
   const c=d.career||{},p=d.percentiles||{};
+  const LAB={avg_td:'td',avg_kills:'kills',avg_score:'score'};   // the rest share the Lab's name
   const defs=[['avg_td','Avg takedowns',1,'',C.td],['avg_kills','Avg kills',1,'',C.kills],['kd','K/D',2,'',C.kd],
               ['kill_share','Kill share',1,'%',C.ks],['warlord','Warlord',1,'%',C.wl],['lethality','Lethality',1,'%',C.leth],
               ['avg_score','Avg score',0,'',C.score,'Scoreboard points, from the runs where the score was read',num(c.score_runs)+' runs'],
@@ -262,7 +265,8 @@ function strip(d){
       pt='<div class="p" title="'+ordinal(pc.rank)+' of '+pc.of+' players with 5+ runs"><b>top '+pc.top_pct+'%</b><span>'+ordinal(pc.rank)+' / '+pc.of+'</span></div>'+
          '<div class="meter"><span style="width:'+fill+'%"></span></div>';
     }
-    h+='<div class="stat" style="--c:'+col+'"'+(tip?' title="'+esc(tip)+'"':'')+'><div class="l">'+l+(from?'<small>'+from+'</small>':'')+'</div><div class="v">'+num(c[k],dp)+suf+'</div>'+pt+'</div>';
+    const href='/lab?view=ranking&stat='+(LAB[k]||k)+'&hl='+encodeURIComponent(d.name||NAME);
+    h+='<a class="stat" href="'+esc(href)+'" style="--c:'+col+'" title="'+esc((tip?tip+'. ':'')+'See the full ranking')+'"><div class="l">'+l+(from?'<small>'+from+'</small>':'')+'</div><div class="v">'+num(c[k],dp)+suf+'</div>'+pt+'</a>';
   });
   return h+'</div>';
 }
