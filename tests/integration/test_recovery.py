@@ -162,3 +162,56 @@ def test_save_is_retried_once(monkeypatch):
     monkeypatch.setattr(subs, "log_submission", calls)
     monkeypatch.setattr(subs.asyncio, "sleep", AsyncMock())
     assert run(subs._log_submission_retry("x")) == (12, None)
+
+
+@pytest.fixture
+def status(monkeypatch):
+    """A channel plus the saved pointer, shared by the old and new copies of the bot."""
+    posts, saved, ids = {}, {}, iter(range(1, 99))
+
+    async def send(text, **k):
+        assert k.get("silent")
+        i = next(ids)
+        posts[i] = text
+        return NS(id=i)
+
+    async def drop(i):
+        posts.pop(i)
+
+    async def save(name, a, b):
+        saved[name] = (a, b)
+
+    async def load():
+        return [[k, *v] for k, v in saved.items()]
+    chan = NS(send=send, get_partial_message=lambda i: NS(delete=lambda: drop(i)))
+    monkeypatch.setattr(rec._db, "upsert_index_post", save)
+    monkeypatch.setattr(rec._db, "get_all_index_posts", load)
+    return NS(bot=NS(get_channel=lambda _i: chan), posts=posts)
+
+
+def test_status_line_is_replaced_not_stacked(status):
+    async def go():
+        for _ in range(3):
+            await rec.announce_down(status.bot)
+            assert list(status.posts.values()) == [rec.DOWN_TEXT]
+            assert await rec.announce_up(status.bot, every=0)
+            assert list(status.posts.values()) == [rec.UP_TEXT]
+    run(go())
+
+
+def test_back_up_waits_for_a_late_down_notice(status):
+    async def go():
+        up = asyncio.create_task(rec.announce_up(status.bot, every=0.01))
+        await asyncio.sleep(0.03)
+        assert not status.posts
+        await rec.announce_down(status.bot)
+        assert await up and list(status.posts.values()) == [rec.UP_TEXT]
+    run(go())
+
+
+def test_no_back_up_without_a_down_or_while_leaving(status, monkeypatch):
+    assert run(rec.announce_up(status.bot, checks=2, every=0)) is False
+    run(rec.announce_down(status.bot))
+    monkeypatch.setattr(rec, "is_shutting_down", lambda: True)
+    assert run(rec.announce_up(status.bot, checks=2, every=0)) is False
+    assert list(status.posts.values()) == [rec.DOWN_TEXT]

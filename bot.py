@@ -1195,6 +1195,9 @@ async def on_app_command_error(
 async def _graceful_shutdown():
     _shared.set_shutting_down()
     print("[SHUTDOWN] SIGTERM received — draining active submissions...")
+    _notice = None
+    if bot.is_ready() and 'cogs.recovery' in sys.modules:
+        _notice = asyncio.create_task(sys.modules['cogs.recovery'].announce_down(bot))
     # Also wait for the detached work behind each run (boards, bounty credit). Only helps
     # if Railway allows it: RAILWAY_DEPLOYMENT_DRAINING_SECONDS must be above the 30s here.
     _subs = sys.modules.get('cogs.submissions')
@@ -1205,6 +1208,11 @@ async def _graceful_shutdown():
         if _left() == 0:
             break
         await asyncio.sleep(0.5)
+    if _notice:
+        try:
+            await asyncio.wait_for(_notice, 8)
+        except Exception as e:
+            print(f"[SHUTDOWN] maintenance notice failed: {e!r}")
     print(f"[SHUTDOWN] Drained ({_left()} remaining). Closing bot.")
     await bot.close()
 

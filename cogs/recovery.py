@@ -4,6 +4,7 @@ cogs/recovery.py — nothing about a submission may depend on one bot process st
   * Buttons   Submit Run / Dismiss / Edit keep working after a restart (fixed custom_ids,
               state rebuilt from the message or the DB). Dead pickers say what to press.
   * Catch-up  Scorecards posted while the bot was down get their prompt on the next boot.
+  * Status    "Down for maintenance" / "Back up" in the submissions channel around a restart.
   * Repair    A run is saved with finished=FALSE. If its boards, card or post were cut off,
               the loop here finishes it through the same rebuild the Edit button uses.
 
@@ -59,6 +60,47 @@ async def _original(message):
         return await message.channel.fetch_message(ref.message_id)
     except discord.NotFound:
         return None
+
+
+# ── Status line ───────────────────────────────────────────────────────────────
+# One message at a time: each notice replaces the last, so updates never pile up. The
+# pointer lives in index_posts because the copy that says "back up" is a different process.
+
+_STATUS = 'bot_status'
+DOWN_TEXT = ("\U0001f527 **Down for maintenance.** Back in about a minute. You can still post your "
+             "scorecard, I'll pick it up when I return.")
+UP_TEXT = "\u2705 **Back up.** Carry on."
+
+
+async def _set_status(bot, state, text):
+    channel = (bot.get_channel(config.SUBMISSIONS_CHANNEL_ID)
+               or await bot.fetch_channel(config.SUBMISSIONS_CHANNEL_ID))
+    old = next((p[2] for p in await _db.get_all_index_posts() if p[0] == _STATUS), '')
+    message = await channel.send(text, silent=True)
+    await _db.upsert_index_post(_STATUS, state, str(message.id))
+    if old:
+        try:
+            await channel.get_partial_message(int(old)).delete()
+        except discord.HTTPException:
+            pass
+
+
+async def announce_down(bot):
+    """Called by the copy being shut down (bot._graceful_shutdown)."""
+    await _set_status(bot, 'down', DOWN_TEXT)
+
+
+async def announce_up(bot, checks=24, every=5):
+    """Called by the new copy. It can be ready before the old one has said it is going, so
+    keep looking for a couple of minutes. No "down" notice (a crash) means nothing to say."""
+    for _ in range(checks):
+        if is_shutting_down():
+            return False         # we are the one going down now
+        if any(p[0] == _STATUS and p[1] == 'down' for p in await _db.get_all_index_posts()):
+            await _set_status(bot, 'up', UP_TEXT)
+            return True
+        await asyncio.sleep(every)
+    return False
 
 
 # ── Buttons ───────────────────────────────────────────────────────────────────
@@ -265,10 +307,10 @@ class RecoveryCog(commands.Cog):
                 print(f"[CATCHUP] failed: {e!r}")
         if not self._late_done:
             self._late_done = True
-            try:
-                await self._late_sweep()
-            except Exception as e:
-                print(f"[CATCHUP] late sweep failed: {e!r}")
+            for name, err in zip(("back-up notice", "late sweep"), await asyncio.gather(
+                    announce_up(self.bot), self._late_sweep(), return_exceptions=True)):
+                if isinstance(err, Exception):
+                    print(f"[CATCHUP] {name} failed: {err!r}")
 
     async def _channel(self):
         return (self.bot.get_channel(config.SUBMISSIONS_CHANNEL_ID)
