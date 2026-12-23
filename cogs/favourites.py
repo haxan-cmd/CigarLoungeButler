@@ -1736,7 +1736,6 @@ def _lounge_card(base):
     view.add_item(discord.ui.Container(
         discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://lounge_card.jpg")),
         discord.ui.TextDisplay(
-            "### The best way to browse the leaderboards\n"
             "Every leaderboard on this server is also on the website, where you can search them, "
             "rank players by any stat, and open anyone's full profile."),
         discord.ui.ActionRow(link("Leaderboards", "lab?view=weaponboards"), link("Players", "players"),
