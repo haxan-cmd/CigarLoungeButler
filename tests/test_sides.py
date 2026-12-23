@@ -74,3 +74,11 @@ def test_lobby_line():
     assert tilt.lobby_line(493, 683, 'Rudhelm', 'Mason') == '🟠 Outmatched lobby (-39% · def)'
     assert 'Favoured' in tilt.lobby_line(683, 493, 'Rudhelm', 'Agatha')
     assert tilt.lobby_line(None, 5, 'Rudhelm', 'Mason') is None
+
+
+def test_post_written_for_the_other_team():
+    line = '*🟠 Outmatched lobby (-39% · def)*'
+    assert tilt.line_is_other_side(line, 'Rudhelm', 'Agatha')
+    assert not tilt.line_is_other_side(line, 'Rudhelm', 'Mason')
+    assert not tilt.line_is_other_side('no lobby line', 'Rudhelm', 'Agatha')
+    assert S.on_enemy_side(roster(), 105, 56) and not S.on_enemy_side(roster('team'), 105, 56)

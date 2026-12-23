@@ -148,32 +148,61 @@ def test_interrupted_edit_is_left_for_repair(monkeypatch, world):
     asyncio.run(go())
 
 
+async def wrong_side_run(world, line="-39% · def"):
+    """Shieldy's run: submitted from a Mason player's row, since corrected to Agatha."""
+    when = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=10)
+    rid = await db.add_submission(
+        when, "P2", 2, "Messer", "Raider", "Falmire", "Agatha", 105, 56, 14, False, "Outmatched",
+        LINK, team_kill_share=11.4, second_place_td=68, best_teammate_kill=33,
+        team_total_kills=493, enemy_total_kills=683)
+    await db.set_submission_finished(rid, True)
+    await db.save_submission_roster(rid, [
+        {'name': n, 'side': s, 'td': t, 'k': k} for n, s, t, k in (
+            ("m1", "team", 68, 33), ("m2", "team", 50, 400), ("a1", "enemy", 120, 70),
+            ("alt", "enemy", 105, 56), ("a2", "enemy", 80, 530))])
+    world.chan.msgs[901] = Msg(world.chan, 901, ref=900, embeds=[
+        subs._blurb_embed(f"x\n*🟠 Outmatched lobby ({line})*", edited=True)])
+    return rid
+
+
+async def check_turned(c, rid, world):
+    r = await c.fetchrow("SELECT * FROM submissions WHERE id=$1", rid)
+    assert (r["team_total_kills"], r["enemy_total_kills"]) == (683, 493)
+    assert "Outmatched" not in r["feats"] and r["second_place_td"] == 120
+    assert round(r["team_kill_share"], 1) == 8.2
+    post = world.chan.msgs[901].embeds[0]
+    text = post.description
+    assert "Favoured lobby (+39% · atk)" in text and "Outmatched" not in text
+    assert "8.2% Kill Share" in text and "Kill Gap" not in text and "**1 Mark**" in text
+    assert "(edited)" in post.title
+
+
 def test_editing_a_run_read_from_the_other_team(monkeypatch, world):
-    """Shieldy's run: submitted from a Mason player's row, already edited to Agatha."""
     async def go():
         async with base.database(monkeypatch) as c:
-            when = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=10)
-            rid = await db.add_submission(
-                when, "P2", 2, "Messer", "Raider", "Falmire", "Agatha", 105, 56, 14, False, "Outmatched",
-                LINK, team_kill_share=11.4, second_place_td=68, best_teammate_kill=33,
-                team_total_kills=493, enemy_total_kills=683)
-            await db.save_submission_roster(rid, [
-                {'name': n, 'side': s, 'td': t, 'k': k} for n, s, t, k in (
-                    ("m1", "team", 68, 33), ("m2", "team", 50, 400), ("a1", "enemy", 120, 70),
-                    ("alt", "enemy", 105, 56), ("a2", "enemy", 80, 530))])
-            blurb = Msg(world.chan, 901, [subs._blurb_embed("x\n*🟠 Outmatched lobby (-39% · def)*")], ref=900)
-            world.chan.msgs[901] = blurb
+            rid = await wrong_side_run(world)
             view = rec.build_edit_view(await db.get_full_submission_by_link(LINK),
-                                       NS(id=2, display_name="P2"), world.chan.msgs[900], blurb)
-            it = NS(guild=world.guild, user=NS(id=2), client=world.bot, followup=NS(send=AsyncMock()),
-                    response=NS(defer=AsyncMock()))
-            await subs._apply_edit(it, view)
+                                       NS(id=2, display_name="P2"), world.chan.msgs[900], world.chan.msgs[901])
+            await subs._apply_edit(NS(guild=world.guild, user=NS(id=2), client=world.bot,
+                                      followup=NS(send=AsyncMock()), response=NS(defer=AsyncMock())), view)
+            await check_turned(c, rid, world)
+    asyncio.run(go())
 
-            r = await c.fetchrow("SELECT * FROM submissions WHERE id=$1", rid)
-            assert (r["team_total_kills"], r["enemy_total_kills"]) == (683, 493)
-            assert "Outmatched" not in r["feats"] and r["second_place_td"] == 120
-            assert round(r["team_kill_share"], 1) == 8.2
-            text = blurb.embeds[0].description
-            assert "Favoured lobby (+39% · atk)" in text and "Outmatched" not in text
-            assert "8.2% Kill Share" in text and "Kill Gap" not in text and "**1 Mark**" in text
+
+@pytest.mark.parametrize("line,queued", [("-39% · def", True), ("-39% · atk", False)])
+def test_already_corrected_runs_fix_themselves_after_a_restart(monkeypatch, world, line, queued):
+    """The second case: an opponent merely has the same numbers. Left alone."""
+    async def go():
+        async with base.database(monkeypatch) as c:
+            rid = await wrong_side_run(world, line)
+            cog = rec.RecoveryCog.__new__(rec.RecoveryCog)
+            cog.bot, cog._tries = NS(user=NS(id=99), get_guild=lambda _i: world.guild), {}
+            await cog._requeue_wrong_side()
+            rows = await db.get_unfinished_submissions()
+            assert len(rows) == queued
+            if queued:
+                await rec.repair_run(world.bot, world.guild, rows[0])
+                await check_turned(c, rid, world)
+                await cog._requeue_wrong_side()
+                assert not await db.get_unfinished_submissions()      # done once
     asyncio.run(go())

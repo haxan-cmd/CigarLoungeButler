@@ -2308,10 +2308,16 @@ async def _apply_edit_inner(interaction, ev):
         if _full:
             _oldf = (_full[6] or '').strip()
             _nums = [int(x) if str(x or '').strip().isdigit() else None for x in (_full[25], _full[26])]
-            _fix = _sides.fix_saved(
-                (await _db.get_all_rosters()).get(str(ev.submission_row)), _nums[0], _nums[1],
-                ev.takedowns, ev.kills,
-                _oldf != ev.faction and _oldf in (config.MAP_FACTIONS.get(ev.map_name) or ()))
+            _flipped = _oldf != ev.faction and _oldf in (config.MAP_FACTIONS.get(ev.map_name) or ())
+            # Only look when something was corrected, now or (going by the post) earlier.
+            _late = bool(getattr(ev, '_message', None)) and _tilt_mod.line_is_other_side(
+                _blurb_desc(ev._message), ev.map_name, ev.faction)
+            _fix = {}
+            if _flipped or _late or (str(ev.takedowns), str(ev.kills)) != (_full[7], _full[8]):
+                _fix = _sides.fix_saved(
+                    (await _db.get_all_rosters()).get(str(ev.submission_row)), _nums[0], _nums[1],
+                    ev.takedowns, ev.kills, _flipped)
+                _new_lobby_line = _tilt_mod.lobby_line(_nums[0], _nums[1], ev.map_name, ev.faction)
             if _fix:
                 _roster, _tilt = _fix.pop('roster', None), _fix.pop('tilt', None)
                 if _roster is not None:
@@ -2775,7 +2781,8 @@ async def _apply_edit_inner(interaction, ev):
     # after a single edit, so map-then-nothing-else was all you got).
     _blurb_ok = True
     try:
-        await _blurb_edit(ev._message, new_summary, edited=not _repair, view=ev)
+        _was_edited = bool(ev._message.embeds) and '(edited)' in (ev._message.embeds[0].title or '')
+        await _blurb_edit(ev._message, new_summary, edited=_was_edited or not _repair, view=ev)
     except Exception as _be:
         _blurb_ok = False
         print(f"[EDIT] blurb refresh failed: {_be}")

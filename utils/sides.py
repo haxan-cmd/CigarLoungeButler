@@ -57,21 +57,29 @@ def fix_vision(vd, td, k):
     return name
 
 
+def on_enemy_side(roster, td, k):
+    """True if a row like the submitter's is listed with the enemies and not the team. On its
+    own that can be chance: an opponent may simply have the same numbers."""
+    def has(side):
+        return _find([(e.get('td'), e.get('k')) for e in roster or [] if e.get('side') == side], td, k) is not None
+    return has('enemy') and not has('team')
+
+
 def fix_saved(roster, team_total, enemy_total, td, k, faction_flipped):
-    """The same for a saved run being edited. roster: [{'name','side','td','k'}].
+    """The same for a saved run being edited, called only when something says the sides may be
+    wrong (numbers or faction corrected). roster: [{'name','side','td','k'}].
     Returns the lobby fields to rewrite, or {} if the recorded sides are right."""
     roster = [dict(e) for e in roster or []]
 
     def on(side):
         return [e for e in roster if e.get('side') == side]
     turned = False
-    if _find([(e.get('td'), e.get('k')) for e in on('team')], td, k) is None:
+    if on_enemy_side(roster, td, k):
         at = _find([(e.get('td'), e.get('k')) for e in on('enemy')], td, k)
-        if at is not None:
-            roster.remove(on('enemy')[at])
-            for e in roster:
-                e['side'] = _OTHER.get(e.get('side'), e.get('side'))
-            turned = True
+        roster.remove(on('enemy')[at])
+        for e in roster:
+            e['side'] = _OTHER.get(e.get('side'), e.get('side'))
+        turned = True
 
     # The totals: whichever way round agrees with the kills listed on each side. Without a
     # clear answer, a faction corrected to the other team means they were the wrong way.

@@ -19,6 +19,7 @@ from discord.ext import commands, tasks
 import config
 import utils.db as _db
 import utils.tilt as _tilt
+from utils import sides as _sides
 from cogs import submissions as subs
 from utils.helpers import is_shutting_down
 
@@ -273,6 +274,26 @@ class RecoveryCog(commands.Cog):
     async def _before_repair(self):
         await self.bot.wait_until_ready()
         await asyncio.sleep(60)      # the previous copy may still be finishing its own runs
+        try:
+            await self._requeue_wrong_side()
+        except Exception as e:
+            print(f"[REPAIR] wrong-side check failed: {e!r}")
+
+    async def _requeue_wrong_side(self):
+        """Runs whose faction was corrected before edits also turned the lobby round: the post
+        still describes the other team. Hand them to the repair loop, which now does."""
+        guild = self.bot.get_guild(config.GUILD_ID)
+        rosters = await _db.get_all_rosters()
+        for row in await _db.get_recent_submissions(48 * 60):
+            if not (row[7].isdigit() and row[8].isdigit() and row[12]
+                    and _sides.on_enemy_side(rosters.get(row[23]), int(row[7]), int(row[8]))):
+                continue
+            channel_id, original_id = (int(x) for x in row[12].rstrip('/').split('/')[-2:])
+            channel = guild.get_channel(channel_id) or await guild.fetch_channel(channel_id)
+            blurb = await _find_blurb(channel, original_id, self.bot.user.id)
+            if blurb and _tilt.line_is_other_side(subs._blurb_desc(blurb), row[5], row[6]):
+                print(f"[REPAIR] wrong side of the lobby: {row[12]}")
+                await _db.set_submission_finished(int(row[23]), False)
 
     # ── Catch-up ──────────────────────────────────────────────────────────────
 

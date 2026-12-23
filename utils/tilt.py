@@ -82,6 +82,15 @@ def lobby_line(team_total, enemy_total, map_name, faction):
     return f"{b['emoji']} {b['name']} lobby ({raw:+d}%{side})"
 
 
+def line_is_other_side(text, map_name, faction):
+    """True if a post's difficulty line was written for the other team (it says atk, the run
+    now defends). That proves the faction was corrected after the line was made."""
+    import re
+    said = re.search(r'lobby \([+-]?\d+% · (atk|def)\)', text or '')
+    now = {'Attack': 'atk', 'Defense': 'def'}.get(orientation(map_name, faction))
+    return bool(said and now and said.group(1) != now)
+
+
 def tag_marks():
     """{feat_tag: bonus_marks} for every band that carries a tag. The mark calc
     reads the feats column, so this is how a stored tag maps back to marks."""
