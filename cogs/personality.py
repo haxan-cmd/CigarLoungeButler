@@ -3728,6 +3728,9 @@ class PersonalityCog(commands.Cog):
         longer have to run /rebuild_boards by hand to undo drift."""
         try:
             from cogs.leaderboards import rebuild_boards_locked
+            from utils.helpers import daily_job_due
+            if not await daily_job_due('board_reconcile'):
+                return
             summary = await rebuild_boards_locked(guild)
             print(f"[DAILY] board reconcile: {summary}")
         except Exception as e:

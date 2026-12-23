@@ -7,6 +7,7 @@ import os
 import re as _re
 import discord
 import random
+import time
 import unicodedata
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -585,6 +586,20 @@ def _pack_embeds(embeds, limit=5900, max_per=10):
     return groups or [list(embeds)]
 
 
+_repaint_due = {}     # thread id -> when Discord will accept edits there again
+
+
+async def repaint_rate_limited(guild):
+    """Redraw boards whose edit Discord refused for now. Their data was saved regardless."""
+    now = time.time()
+    for tid in [t for t, at in _repaint_due.items() if at <= now]:
+        _repaint_due.pop(tid, None)
+        for rec in await _get_lb_records():
+            if str(rec.get('Thread ID') or '') == str(tid):
+                async with _board_lock():
+                    await _render_board(guild, rec, rec['Leaderboard Name'])
+
+
 async def _sync_board_messages(thread, embeds, message_ids, msg_content="", close_frame=False):
     """Render a board across as FEW messages as fit Discord's caps: embeds are packed into
     messages that each stay under 6000 chars / 10 embeds, so a map board's Takedowns + Kills
@@ -630,6 +645,8 @@ async def _sync_board_messages(thread, embeds, message_ids, msg_content="", clos
                 new_ids.append(msg.id)
             except Exception as edit_err:
                 print(f"Leaderboard edit failed for msg {_mid} in #{thread.id}, keeping it: {edit_err}")
+                if isinstance(edit_err, discord.RateLimited):
+                    _repaint_due[thread.id] = time.time() + edit_err.retry_after
                 new_ids.append(_mid)
         else:
             # Board grew past its tracked message count -> add a message (the caller reframes
@@ -3337,6 +3354,12 @@ class LeaderboardsCog(commands.Cog):
     async def auto_index_refresh(self):
         # Keep every forum directory current without waiting on a manual
         # /ledger_refresh — the index otherwise drifts the moment a board is added.
+        from utils.helpers import daily_job_due
+        try:
+            if not await daily_job_due('forum_indexes'):
+                return
+        except Exception as e:
+            print(f"[INDEX] could not check the last refresh: {e!r}")
         for guild in list(self.bot.guilds):
             try:
                 await rebuild_all_forum_indexes(guild)

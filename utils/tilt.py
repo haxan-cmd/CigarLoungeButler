@@ -82,13 +82,18 @@ def lobby_line(team_total, enemy_total, map_name, faction):
     return f"{b['emoji']} {b['name']} lobby ({raw:+d}%{side})"
 
 
-def line_is_other_side(text, map_name, faction):
-    """True if a post's difficulty line was written for the other team (it says atk, the run
-    now defends). That proves the faction was corrected after the line was made."""
+def line_side(text):
+    """'Attack' / 'Defense' as stated by a post's difficulty line, or None."""
     import re
     said = re.search(r'lobby \([+-]?\d+% · (atk|def)\)', text or '')
-    now = {'Attack': 'atk', 'Defense': 'def'}.get(orientation(map_name, faction))
-    return bool(said and now and said.group(1) != now)
+    return {'atk': 'Attack', 'def': 'Defense'}[said.group(1)] if said else None
+
+
+def line_is_other_side(text, map_name, faction):
+    """True if a post's difficulty line was written for the other team (it says atk, the run
+    now defends): the faction was corrected after the line was made."""
+    said, now = line_side(text), orientation(map_name, faction)
+    return bool(said and now and said != now)
 
 
 def tag_marks():

@@ -218,3 +218,61 @@ def test_lounge_card_is_a_valid_discord_layout():
         assert all(b["url"].startswith("https://thecigarlounge.app/") for b in box["components"][2]["components"])
         assert image.filename in box["components"][0]["items"][0]["media"]["url"]
     run(go())
+
+
+def test_a_stall_says_where_it_was(monkeypatch):
+    from utils.helpers import run_capped
+
+    async def edit_board():
+        await asyncio.sleep(30)
+
+    async def outer():
+        await edit_board()
+
+    async def quick():
+        return 7
+
+    async def go():
+        assert await run_capped(quick(), 5) == 7
+        with pytest.raises(asyncio.TimeoutError, match="outer.*edit_board"):
+            await run_capped(outer(), 0.05)
+    run(go())
+
+
+def test_daily_jobs_do_not_repeat_on_every_restart(status_db):
+    from utils.helpers import daily_job_due
+    assert run(daily_job_due("x")) is True
+    assert run(daily_job_due("x")) is False
+    assert run(daily_job_due("y")) is True
+    assert run(daily_job_due("x", hours=0)) is True
+
+
+@pytest.fixture
+def status_db(monkeypatch):
+    saved = {}
+
+    async def save(name, a, b):
+        saved[name] = (a, b)
+
+    async def load():
+        return [[k, *v] for k, v in saved.items()]
+    monkeypatch.setattr(rec._db, "upsert_index_post", save)
+    monkeypatch.setattr(rec._db, "get_all_index_posts", load)
+
+
+def test_rate_limited_board_is_redrawn_later(monkeypatch):
+    import cogs.leaderboards as lbs
+    drawn = AsyncMock()
+    monkeypatch.setattr(lbs, "_render_board", drawn)
+    monkeypatch.setattr(lbs, "_get_lb_records", AsyncMock(return_value=[
+        {"Thread ID": "5", "Leaderboard Name": "Messer"}, {"Thread ID": "6", "Leaderboard Name": "Maul"}]))
+    thread = NS(id=5, archived=False, fetch_message=AsyncMock(side_effect=discord.RateLimited(0.01)))
+
+    async def go():
+        monkeypatch.setattr(subs, "_BOARD_LOCK", asyncio.Lock())
+        assert await lbs._sync_board_messages(thread, [discord.Embed(title="x")], [9]) == [9]
+        await asyncio.sleep(0.02)
+        await lbs.repaint_rate_limited(NS())
+        await lbs.repaint_rate_limited(NS())
+    run(go())
+    assert [c.args[2] for c in drawn.await_args_list] == ["Messer"]

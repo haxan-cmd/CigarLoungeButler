@@ -83,6 +83,8 @@ def fix_saved(roster, team_total, enemy_total, td, k, faction_flipped):
 
     # The totals: whichever way round agrees with the kills listed on each side. Without a
     # clear answer, a faction corrected to the other team means they were the wrong way.
+    # If the totals and the names agree with each other and the faction was still corrected,
+    # both were read from the wrong side, even if the player's own row can't be made out.
     swap = faction_flipped or turned
     if team_total and enemy_total:
         mine = (k or 0) + sum(e.get('k') or 0 for e in on('team'))
@@ -92,6 +94,10 @@ def fix_saved(roster, team_total, enemy_total, td, k, faction_flipped):
             turned_round = abs(enemy_total - mine) + abs(team_total - theirs)
             if abs(as_is - turned_round) > 0.15 * (team_total + enemy_total):
                 swap = turned_round < as_is
+                if faction_flipped and not turned and not swap:
+                    swap = turned = True
+                    for e in roster:
+                        e['side'] = _OTHER.get(e.get('side'), e.get('side'))
         if swap:
             team_total, enemy_total = enemy_total, team_total
     if not (swap or turned):

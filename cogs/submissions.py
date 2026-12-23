@@ -2309,15 +2309,23 @@ async def _apply_edit_inner(interaction, ev):
             _oldf = (_full[6] or '').strip()
             _nums = [int(x) if str(x or '').strip().isdigit() else None for x in (_full[25], _full[26])]
             _flipped = _oldf != ev.faction and _oldf in (config.MAP_FACTIONS.get(ev.map_name) or ())
-            # Only look when something was corrected, now or (going by the post) earlier.
-            _late = bool(getattr(ev, '_message', None)) and _tilt_mod.line_is_other_side(
-                _blurb_desc(ev._message), ev.map_name, ev.faction)
+            # The post's difficulty line names the side the totals were recorded for, which
+            # also catches a faction corrected back when edits left the totals alone. Read it
+            # fresh: ev._message is the post as it first went up.
+            if ev.map_name == (_full[5] or '').strip():
+                try:
+                    _post = await ev._message.channel.fetch_message(ev._message.id)
+                    _said = _tilt_mod.line_side(_blurb_desc(_post))
+                    if _said:
+                        _flipped = _tilt_mod.line_is_other_side(_blurb_desc(_post), ev.map_name, ev.faction)
+                except Exception as _pfe:
+                    print(f"[EDIT] could not re-read the post: {_pfe!r}")
             _fix = {}
-            if _flipped or _late or (str(ev.takedowns), str(ev.kills)) != (_full[7], _full[8]):
+            if _flipped or (str(ev.takedowns), str(ev.kills)) != (_full[7], _full[8]):
                 _fix = _sides.fix_saved(
                     (await _db.get_all_rosters()).get(str(ev.submission_row)), _nums[0], _nums[1],
                     ev.takedowns, ev.kills, _flipped)
-                _new_lobby_line = _tilt_mod.lobby_line(_nums[0], _nums[1], ev.map_name, ev.faction)
+            _new_lobby_line = _tilt_mod.lobby_line(_nums[0], _nums[1], ev.map_name, ev.faction)
             if _fix:
                 _roster, _tilt = _fix.pop('roster', None), _fix.pop('tilt', None)
                 if _roster is not None:
@@ -3386,8 +3394,8 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
     _raw = _tilt_mod.raw_tilt(_vd_team_total, _ett)
     if _raw is not None:
         _tilt = _raw
-        _orient = _tilt_mod.orientation(vd.get('map'), vd.get('faction'))
-        _adj = _tilt_mod.adjusted(_raw, vd.get('map'), vd.get('faction'))
+        _orient = _tilt_mod.orientation(selected_map, faction)      # as confirmed, not as read
+        _adj = _tilt_mod.adjusted(_raw, selected_map, faction)
         _tilt_band = _tilt_mod.band(_adj)
         _osfx = {'Attack': ' · atk', 'Defense': ' · def'}.get(_orient, '')
         blurb_parts.append(f"{_tilt_band['emoji']} {_tilt_band['name']} lobby ({_tilt:+d}%{_osfx})")
@@ -4792,12 +4800,13 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
 
     async def _bg_body():
         try:
-            await asyncio.wait_for(_bg_tasks(), timeout=120)
-        except asyncio.TimeoutError:
-            print("[BG] background tasks exceeded 120s — aborted (blurb/reactions already sent)")
+            from utils.helpers import run_capped
+            await run_capped(_bg_tasks(), 120)
+        except asyncio.TimeoutError as _bgto:
+            print(f"[BG] background tasks aborted (blurb/reactions already sent): {_bgto}")
             try:
                 from utils.helpers import nerve_alert
-                await nerve_alert(interaction.client, "background tasks", "exceeded 120s timeout")
+                await nerve_alert(interaction.client, "background tasks (will be finished automatically)", _bgto)
             except Exception:
                 pass
         except Exception as _bge:

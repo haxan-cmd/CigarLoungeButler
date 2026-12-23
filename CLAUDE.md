@@ -80,6 +80,11 @@ work (bounty credit, board placement) runs AFTER it in detached tasks. A restart
   runs under `HEAL_SETTLE_MINUTES` old and skips a pass while `_bg_task_refs` is non-empty, or
   a run still being credited would count twice. A mod's negative `/bounty_credit` on a real
   recent run is topped back up: use `/remove_submission` instead.
+- Discord caps edits to older messages. `max_ratelimit_timeout=60` (bot.py) makes a long wait
+  raise `discord.RateLimited` instead of sleeping while holding `_BOARD_LOCK`; refused boards
+  are redrawn later (`leaderboards.repaint_rate_limited`). `tasks.loop(hours=24)` also fires on
+  every boot, so gate heavy daily jobs with `helpers.daily_job_due`.
+- Use `helpers.run_capped` over `asyncio.wait_for` for long jobs: its error says where it stuck.
 - All bounty writers hold `_BOUNTY_LOCK` (not re-entrant; `_..._unlocked` = caller holds it).
 - `update_bounty` starts at the TOP of `_bg_tasks` as its own task. Don't move it behind the
   board work: waiting on `_BOARD_LOCK` is what used to eat the cap and lose the credit.
@@ -244,6 +249,7 @@ Sheets era). Cogs index into them positionally. Key maps:
   reset), never `get_all_submissions()`, or old runs refill them. Career numbers (marks, PBs)
   read live + archived rows (`registry._career_board_rows` / `db.get_career_board_rows`).
   Feat boards never reset.
+- Lounge ranks need `profile.RANK_MIN_RUNS` runs (20); `RK_MIN` in lab.html is the same number.
 - Title holders (Grand Marshal / Weapons Master / Campaign Master) and board counts come
   ONLY from `favourites.calculate_butler_stats`. The card and `/playerstats` once re-derived
   them with their own rules and showed the titles on the wrong player.

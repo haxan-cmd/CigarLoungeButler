@@ -10,6 +10,7 @@ cogs/recovery.py — nothing about a submission may depend on one bot process st
 Bounty counts have their own healer: BountyCog._credit_heal.
 """
 import asyncio
+import time
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -21,10 +22,11 @@ import utils.db as _db
 import utils.tilt as _tilt
 from utils import sides as _sides
 from cogs import submissions as subs
-from utils.helpers import is_shutting_down
+from utils.helpers import is_shutting_down, run_capped
 
 EDIT_WINDOW = timedelta(hours=24)
-MAX_REPAIR_TRIES = 3
+MAX_REPAIR_TRIES = 6
+RETRY_AFTER = 600     # seconds, times the number of tries so far
 _PROMPT_TEXT = "Click below to submit"      # part of every Submit prompt's wording
 
 
@@ -223,6 +225,7 @@ class RecoveryCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self._tries = {}
+        self._next_try = {}
         self._late_done = False
         self._catching_up = asyncio.Lock()
 
@@ -239,6 +242,11 @@ class RecoveryCog(commands.Cog):
         if not guild or is_shutting_down():
             return
         try:
+            from cogs.leaderboards import repaint_rate_limited
+            await asyncio.wait_for(repaint_rate_limited(guild), timeout=90)
+        except Exception as e:
+            print(f"[REPAIR] board repaint failed: {e!r}")
+        try:
             rows = await _db.get_unfinished_submissions()
         except Exception as e:
             print(f"[REPAIR] lookup failed: {e!r}")
@@ -246,20 +254,24 @@ class RecoveryCog(commands.Cog):
         for row in rows:
             if is_shutting_down():
                 return
-            if int(row[23]) not in subs._inflight_rows:
+            rid = int(row[23])
+            if rid not in subs._inflight_rows and time.time() >= self._next_try.get(rid, 0):
                 await self._repair_one(guild, row)
 
     async def _repair_one(self, guild, row):
         rid = int(row[23])
         self._tries[rid] = self._tries.get(rid, 0) + 1
         try:
-            await asyncio.wait_for(repair_run(self.bot, guild, row), timeout=180)
+            await run_capped(repair_run(self.bot, guild, row), 180)
             self._tries.pop(rid, None)
+            self._next_try.pop(rid, None)
             print(f"[REPAIR] finished {row[1]}'s {row[3]} run ({row[12]})")
             from utils.helpers import record_event
             record_event('reconcile', f"finished a cut-off run: {row[1]}, {row[3]}")
         except Exception as e:
             print(f"[REPAIR] {row[12]} attempt {self._tries[rid]}: {e!r}")
+            self._next_try[rid] = time.time() + RETRY_AFTER * self._tries[rid]
+            await self._restore_rows(guild, row)
             if self._tries[rid] < MAX_REPAIR_TRIES:
                 return
             self._tries.pop(rid, None)
@@ -269,6 +281,27 @@ class RecoveryCog(commands.Cog):
                 await nerve_alert(self.bot, "run repair gave up", f"{row[1]} {row[12]}: {e!r}")
             except Exception as e2:
                 print(f"[REPAIR] could not close out {rid}: {e2!r}")
+
+    async def _restore_rows(self, guild, row):
+        """A repair takes the run's board rows out before putting them back. If it was cut off
+        in between, put them back now, data only: the next try does the drawing."""
+        from cogs.leaderboards import rebuild_score_boards, reseed_feat_boards_for_run
+
+        def num(i):
+            return int(row[i]) if str(row[i] or '').lstrip('-').isdigit() else None
+
+        async def restore():
+            async with subs._BOARD_LOCK:
+                vip = row[10] == 'Yes'
+                names = [f"{row[5]} - {row[6]}"] + ([] if vip else [row[3], f"{row[3]} Kills"])
+                await rebuild_score_boards(guild, board_names=names, only_player=row[2], render=False)
+                await reseed_feat_boards_for_run(
+                    guild, row[1], row[2], row[12], num(8) or 0, num(7) or 0, row[3], row[11] or '',
+                    render=False, second_place_td=num(22), vip=vip, best_teammate_kill=num(27))
+        try:
+            await asyncio.wait_for(restore(), timeout=60)
+        except Exception as e:
+            print(f"[REPAIR] could not restore board rows for {row[12]}: {e!r}")
 
     @_repair_loop.before_loop
     async def _before_repair(self):
@@ -282,18 +315,26 @@ class RecoveryCog(commands.Cog):
     async def _requeue_wrong_side(self):
         """Runs whose faction was corrected before edits also turned the lobby round: the post
         still describes the other team. Hand them to the repair loop, which now does."""
-        guild = self.bot.get_guild(config.GUILD_ID)
+        channel = await self._channel()
+        posts = {}
+        async for m in channel.history(limit=1000, after=discord.utils.utcnow() - timedelta(hours=48)):
+            if m.author.id == self.bot.user.id and m.reference and m.embeds:
+                if _tilt.line_side(subs._blurb_desc(m)):
+                    posts[m.reference.message_id] = subs._blurb_desc(m)
         rosters = await _db.get_all_rosters()
         for row in await _db.get_recent_submissions(48 * 60):
-            if not (row[7].isdigit() and row[8].isdigit() and row[12]
-                    and _sides.on_enemy_side(rosters.get(row[23]), int(row[7]), int(row[8]))):
+            text = posts.get(int(row[12].rstrip('/').split('/')[-1])) if row[12] else None
+            if not text or not _tilt.line_is_other_side(text, row[5], row[6]):
                 continue
-            channel_id, original_id = (int(x) for x in row[12].rstrip('/').split('/')[-2:])
-            channel = guild.get_channel(channel_id) or await guild.fetch_channel(channel_id)
-            blurb = await _find_blurb(channel, original_id, self.bot.user.id)
-            if blurb and _tilt.line_is_other_side(subs._blurb_desc(blurb), row[5], row[6]):
+            if (row[7].isdigit() and row[8].isdigit()
+                    and _sides.on_enemy_side(rosters.get(row[23]), int(row[7]), int(row[8]))):
                 print(f"[REPAIR] wrong side of the lobby: {row[12]}")
                 await _db.set_submission_finished(int(row[23]), False)
+            else:
+                # A corrected map also flips attack and defence, so don't guess: say so.
+                from utils.helpers import nerve_alert
+                await nerve_alert(self.bot, "run may be graded for the wrong team",
+                                  f"{row[1]}, {row[3]}: if it is, the player can fix it with Edit > Faction. {row[12]}")
 
     # ── Catch-up ──────────────────────────────────────────────────────────────
 

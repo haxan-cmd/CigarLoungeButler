@@ -1245,6 +1245,47 @@ _nerve_alert_sent = {}          # signature -> last-sent timestamp
 _NERVE_ALERT_COOLDOWN = 600     # sec — same error won't re-post within 10 min
 
 
+def where_stuck(task):
+    """The chain of functions a task is waiting in, e.g. "_apply_edit:2310 > edit:1402"."""
+    out, coro = [], task.get_coro()
+    while coro is not None:
+        frame = getattr(coro, 'cr_frame', None) or getattr(coro, 'gi_frame', None)
+        if frame:
+            out.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
+        coro = getattr(coro, 'cr_await', None) or getattr(coro, 'gi_yieldfrom', None)
+    return " > ".join(out[-7:])
+
+
+async def run_capped(coro, seconds):
+    """asyncio.wait_for, except the TimeoutError says where the work was stuck."""
+    import asyncio
+    task = asyncio.ensure_future(coro)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=seconds)
+        if done:
+            return task.result()
+        place = where_stuck(task)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    raise asyncio.TimeoutError(f"over {seconds}s, stuck in {place}")
+
+
+async def daily_job_due(name, hours=20):
+    """True if this job hasn't run in `hours`, and stamps it. Our 24h loops also fire on every
+    boot, so on a day with many deploys the heavy ones ran over and over and used up
+    Discord's edit allowance."""
+    import time
+    import utils.db as db
+    key = f'job:{name}'
+    last = next((p[1] for p in await db.get_all_index_posts() if p[0] == key), '')
+    if last and time.time() - float(last) < hours * 3600:
+        return False
+    await db.upsert_index_post(key, str(int(time.time())), '')
+    return True
+
+
 async def nerve_alert(bot_instance, context, error):
     # Fire-and-forget critical error to nerve center - don't let this crash anything else
     try:

@@ -1067,6 +1067,9 @@ class ButlerBot(commands.Bot):
 
 bot = ButlerBot(
     command_prefix="!", intents=intents,
+    # Discord caps edits to older messages. Without this the bot sleeps until the cap lifts,
+    # however long, while holding locks everything else needs. Past a minute, fail instead.
+    max_ratelimit_timeout=60,
     allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True),
 )
 

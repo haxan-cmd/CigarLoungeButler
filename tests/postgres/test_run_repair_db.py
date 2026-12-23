@@ -197,6 +197,7 @@ def test_already_corrected_runs_fix_themselves_after_a_restart(monkeypatch, worl
             rid = await wrong_side_run(world, line)
             cog = rec.RecoveryCog.__new__(rec.RecoveryCog)
             cog.bot, cog._tries = NS(user=NS(id=99), get_guild=lambda _i: world.guild), {}
+            cog._channel = AsyncMock(return_value=world.chan)
             await cog._requeue_wrong_side()
             rows = await db.get_unfinished_submissions()
             assert len(rows) == queued
@@ -205,4 +206,24 @@ def test_already_corrected_runs_fix_themselves_after_a_restart(monkeypatch, worl
                 await check_turned(c, rid, world)
                 await cog._requeue_wrong_side()
                 assert not await db.get_unfinished_submissions()      # done once
+    asyncio.run(go())
+
+
+def test_failed_repair_never_leaves_a_run_off_the_boards(monkeypatch, world):
+    async def go():
+        async with base.database(monkeypatch):
+            rid = await save(300, 130, feats="100 Kills, 200 Takedowns")
+            await rec.repair_run(world.bot, world.guild, (await db.get_unfinished_submissions())[0])
+            await db.set_submission_finished(rid, False)
+
+            async def cut_off(*a, **k):                  # after the rows came out
+                await db.delete_leaderboard_entries_by_link(LINK)
+                raise asyncio.TimeoutError("stuck")
+            monkeypatch.setattr(rec, "repair_run", cut_off)
+            cog = rec.RecoveryCog.__new__(rec.RecoveryCog)
+            cog.bot, cog._tries, cog._next_try = world.bot, {}, {}
+            await cog._repair_one(world.guild, (await db.get_unfinished_submissions())[0])
+            for b in ("Messer", "Messer Kills", "Falmire - Agatha", "100 Kills"):
+                assert len(await on_board(b)) == 1, b
+            assert cog._next_try[rid] and await db.get_unfinished_submissions()     # will retry
     asyncio.run(go())

@@ -60,8 +60,9 @@ def test_right_row_with_the_wrong_team_label():
     """Only the faction was misread: teammates are right, so only the totals turn."""
     f = S.fix_saved(roster(None), 683, 493, 105, 56, True)
     assert f['team_total_kills'] == 493 and 'roster' not in f and 'second_place_td' not in f
-    # Totals that already agree with the names on each side are left alone.
-    assert S.fix_saved(roster(None), 493, 683, 105, 56, True) == {}
+    # Totals and names agree with each other: both came from the wrong side, so both turn.
+    f = S.fix_saved(roster(None), 493, 683, 105, 56, True)
+    assert f['team_total_kills'] == 683 and f['second_place_td'] == 120
 
 
 def test_without_a_roster_the_faction_decides():
