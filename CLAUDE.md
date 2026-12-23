@@ -271,6 +271,10 @@ Sheets era). Cogs index into them positionally. Key maps:
   relevant question (per-weapon TDs → TD questions; per-weapon ratings → rating
   questions). Match a player's board rows on EITHER discord_id OR name (a stale
   non-blank id or a name variant will otherwise miss their own boards).
+- The Butler's instructions are `lore/butler_prompt.md`, plain text so they can be edited without
+  touching code. Keep them short: the previous set (`butler_prompt_old.md`, used when the env var
+  `BUTLER_PROMPT=old`) grew to 7,000 tokens of rules that contradicted each other. Don't add example
+  replies, he copies them.
 - Feedback: a reply marked EYEBALL, or one that promises to tell the Manager, posts the player's
   message to the feedback channel (`PersonalityCog._post_feedback`, one per player per 10 minutes).
 - No stats tool covers the season, titles or bounty, so for `intent.is_seasonal` questions the tool

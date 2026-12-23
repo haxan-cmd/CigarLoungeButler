@@ -88,6 +88,8 @@ COUNTING_CHANNEL_ID         = 0  # legacy tracker and Idiot-role messages disabl
 COUNTING_BOT_ID             = 510016054391734273   # the "counting" bot: its ✅ react + RUINED messages are the source of truth
 # Opt-in replacement referee. A separate test channel keeps legacy live stats intact.
 COUNTING_HANDOVER_TO_BARKEEP = True
+# Which instructions the Butler runs on: lore/butler_prompt.md, or 'old' for the previous ones.
+BUTLER_PROMPT               = os.getenv('BUTLER_PROMPT', 'new').strip().lower()
 COUNTING_REFEREE_ENABLED    = (not COUNTING_HANDOVER_TO_BARKEEP
                               and os.getenv('COUNTING_REFEREE_ENABLED', 'false').lower() == 'true')
 COUNTING_GAME_CHANNEL_ID    = int(os.getenv('COUNTING_GAME_CHANNEL_ID', str(COUNTING_CHANNEL_ID)) or 0)

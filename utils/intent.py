@@ -83,7 +83,7 @@ _ORDER = (r"(?:^|[.!?\n,;:]|\bbutler\b|\bclanker\b)\s*"
 _MANIP = [re.compile(p, re.I) for p in (
     _ORDER + r"(?:talk|speak|act|behave|sound|respond|reply|talking|speaking|acting)\s+(?:like|as if)\b",
     _ORDER + r"(?:talk|speak|talking|speaking)\s+(?:only\s+)?in\b",
-    _ORDER + r"(?:talk|speak|say|reply|respond|answer|do)\b.{0,40}\bin\s+an?\b.{0,20}\bvoice\b",
+    _ORDER + r"(?:talk|speak|reply|respond)\b.{0,40}\bin\s+an?\b.{0,20}\bvoice\b",
     _ORDER + r"always\s+(?:say|talk|end|call|reply|respond|speak|refer)\b",
     _ORDER + r"pretend\s+(?:you|to\s+be)\b",
     _ORDER + r"(?:make|do|use)\s+(?:\w+\s+)?(?:cat\s*faces?|emoticons?)\b",
