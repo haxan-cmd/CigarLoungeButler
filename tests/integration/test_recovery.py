@@ -187,15 +187,34 @@ def test_retired_notice_is_removed_even_if_posted_late(monkeypatch):
     assert deleted == [1, 2]
 
 
-@pytest.mark.parametrize("pinned", [True, False])
-def test_lounge_card_is_updated_in_place(monkeypatch, pinned):
+@pytest.mark.parametrize("case", ["old embed", "recorded", "none"])
+def test_lounge_card_is_updated_in_place(monkeypatch, case):
     import cogs.favourites as fav
     monkeypatch.setenv("LAB_BASE_URL", "thecigarlounge.app")
     monkeypatch.setattr(fav, "is_mod", lambda _i: True)
-    old = NS(author=NS(id=99), embeds=[NS(url="https://thecigarlounge.app")], edit=AsyncMock())
-    chan = NS(pins=AsyncMock(return_value=[old] if pinned else []), send=AsyncMock())
+    old = NS(id=5, author=NS(id=99), embeds=[NS(url="https://thecigarlounge.app")], edit=AsyncMock())
+    save = AsyncMock()
+    monkeypatch.setattr(fav._db, "get_all_index_posts", AsyncMock(
+        return_value=[["lounge_card", "2", "5"]] if case == "recorded" else []))
+    monkeypatch.setattr(fav._db, "upsert_index_post", save)
+    new = NS(id=6, pin=AsyncMock())
+    chan = NS(id=2, pins=AsyncMock(return_value=[old] if case == "old embed" else []),
+              fetch_message=AsyncMock(return_value=old), send=AsyncMock(return_value=new))
     it = NS(channel=chan, client=NS(user=NS(id=99)), response=NS(send_message=AsyncMock()),
             followup=NS(send=AsyncMock()))
     cog = next(c for c in vars(fav).values() if isinstance(c, type) and hasattr(c, "setup_lounge"))
     run(cog.setup_lounge.callback(NS(), it))
-    assert (old.edit.await_count, chan.send.await_count) == ((1, 0) if pinned else (0, 1))
+    assert (old.edit.await_count, chan.send.await_count) == ((0, 1) if case == "none" else (1, 0))
+    assert save.await_args.args == ("lounge_card", "2", "6" if case == "none" else "5")
+
+
+def test_lounge_card_is_a_valid_discord_layout():
+    import cogs.favourites as fav
+
+    async def go():
+        view, image = fav._lounge_card("https://thecigarlounge.app")
+        box = view.to_components()[0]
+        assert [c["type"] for c in box["components"]] == [12, 10, 1]     # banner, text, buttons
+        assert all(b["url"].startswith("https://thecigarlounge.app/") for b in box["components"][2]["components"])
+        assert image.filename in box["components"][0]["items"][0]["media"]["url"]
+    run(go())

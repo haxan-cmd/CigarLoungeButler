@@ -1724,6 +1724,27 @@ def _render_superlatives_embed(label, awards, pairs=None):
     return e
 
 
+def _lounge_card(base):
+    """(view, image file) for the website card: banner, one line on why, then buttons."""
+    import os
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "assets", "lounge_card.jpg")
+
+    def link(label, where):
+        return discord.ui.Button(label=label, url=f"{base}/{where}")
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://lounge_card.jpg")),
+        discord.ui.TextDisplay(
+            "### The best way to browse the leaderboards\n"
+            "Every leaderboard on this server is also on the website, where you can search them, "
+            "rank players by any stat, and open anyone's full profile."),
+        discord.ui.ActionRow(link("Leaderboards", "lab?view=weaponboards"), link("Players", "players"),
+                             link("Rankings", "lab?view=ranking&stat=td"), link("Hall of Fame", "hof")),
+        accent_colour=0xe0a84c))
+    return view, discord.File(path, filename="lounge_card.jpg")
+
+
 class FavouritesCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -2191,29 +2212,40 @@ class FavouritesCog(commands.Cog):
         if not (base.startswith('http://') or base.startswith('https://')):
             base = 'https://' + base
         await interaction.response.send_message("Posting the Cigar Lounge links…", ephemeral=True)
-        emb = discord.Embed(
-            title="The Cigar Lounge", url=base,
-            description=(f"**[Players]({base}/players)**\nProfiles, form and weapon mastery\n\n"
-                         f"**[Hall of Fame]({base}/hof)**\nSeason champions and title holders\n\n"
-                         f"**[Stats Lab]({base}/lab)**\nRecords, rankings and trends"),
-            color=0xe0a84c)
+        channel = interaction.channel
         try:
-            # Update the card already pinned here rather than stacking a second one.
+            # Update the card already here rather than stacking a second one: the one we
+            # recorded, else the pinned embed from before cards were recorded.
             old = None
-            for m in await interaction.channel.pins():
-                if (m.author.id == interaction.client.user.id and m.embeds
-                        and (m.embeds[0].url or '').rstrip('/') == base):
-                    old = m
-                    break
+            saved = next((p for p in await _db.get_all_index_posts() if p[0] == "lounge_card"), None)
+            if saved and saved[1] == str(channel.id):
+                try:
+                    old = await channel.fetch_message(int(saved[2]))
+                except discord.NotFound:
+                    pass
+            if not old:
+                old = next((m for m in await channel.pins()
+                            if m.author.id == interaction.client.user.id and m.embeds
+                            and (m.embeds[0].url or '').rstrip('/') == base), None)
+            card, image = _lounge_card(base)
+            msg = None
             if old:
-                await old.edit(embed=emb)
-                await interaction.followup.send("Updated the card pinned here.", ephemeral=True)
-                return
-            msg = await interaction.channel.send(embed=emb)
-            try:
-                await msg.pin()
-            except Exception as _pe:
-                print(f"[LOUNGE] pin failed (non-fatal): {_pe}")
+                try:
+                    await old.edit(content=None, embeds=[], attachments=[image], view=card)
+                    msg = old
+                except discord.HTTPException as _ee:
+                    print(f"[LOUNGE] could not edit the old card, replacing it: {_ee}")
+                    card, image = _lounge_card(base)      # the file was read by the failed try
+            if not msg:
+                msg = await channel.send(view=card, file=image)
+                if old:
+                    await old.delete()
+                try:
+                    await msg.pin()
+                except Exception as _pe:
+                    print(f"[LOUNGE] pin failed (non-fatal): {_pe}")
+            await _db.upsert_index_post("lounge_card", str(channel.id), str(msg.id))
+            await interaction.followup.send("Card updated." if old else "Card posted.", ephemeral=True)
         except Exception as _e:
             await interaction.followup.send(f"Couldn't post here: {_e}", ephemeral=True)
 
