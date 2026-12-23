@@ -164,54 +164,38 @@ def test_save_is_retried_once(monkeypatch):
     assert run(subs._log_submission_retry("x")) == (12, None)
 
 
-@pytest.fixture
-def status(monkeypatch):
-    """A channel plus the saved pointer, shared by the old and new copies of the bot."""
-    posts, saved, ids = {}, {}, iter(range(1, 99))
+def test_retired_notice_is_removed_even_if_posted_late(monkeypatch):
+    saved, deleted = {"bot_status": ("up", "1")}, []
 
-    async def send(text, **k):
-        assert k.get("silent")
-        i = next(ids)
-        posts[i] = text
-        return NS(id=i)
-
-    async def drop(i):
-        posts.pop(i)
+    async def load():
+        return [[k, *v] for k, v in saved.items()]
 
     async def save(name, a, b):
         saved[name] = (a, b)
 
-    async def load():
-        return [[k, *v] for k, v in saved.items()]
-    chan = NS(send=send, get_partial_message=lambda i: NS(delete=lambda: drop(i)))
-    monkeypatch.setattr(rec._db, "upsert_index_post", save)
+    async def drop(i):
+        deleted.append(i)
+        if i == 1:
+            saved["bot_status"] = ("down", "2")      # the outgoing copy posts one more
+    chan = NS(get_partial_message=lambda i: NS(delete=lambda: drop(i)))
     monkeypatch.setattr(rec._db, "get_all_index_posts", load)
-    return NS(bot=NS(get_channel=lambda _i: chan), posts=posts)
+    monkeypatch.setattr(rec._db, "upsert_index_post", save)
+    bot = NS(get_channel=lambda _i: chan)
+    run(rec.remove_status_notice(bot, checks=4, every=0))
+    assert deleted == [1, 2] and saved["bot_status"] == ("", "")
+    run(rec.remove_status_notice(bot, checks=4, every=0))
+    assert deleted == [1, 2]
 
 
-def test_status_line_is_replaced_not_stacked(status):
-    async def go():
-        for _ in range(3):
-            await rec.announce_down(status.bot)
-            assert list(status.posts.values()) == [rec.DOWN_TEXT]
-            assert await rec.announce_up(status.bot, every=0)
-            assert list(status.posts.values()) == [rec.UP_TEXT]
-    run(go())
-
-
-def test_back_up_waits_for_a_late_down_notice(status):
-    async def go():
-        up = asyncio.create_task(rec.announce_up(status.bot, every=0.01))
-        await asyncio.sleep(0.03)
-        assert not status.posts
-        await rec.announce_down(status.bot)
-        assert await up and list(status.posts.values()) == [rec.UP_TEXT]
-    run(go())
-
-
-def test_no_back_up_without_a_down_or_while_leaving(status, monkeypatch):
-    assert run(rec.announce_up(status.bot, checks=2, every=0)) is False
-    run(rec.announce_down(status.bot))
-    monkeypatch.setattr(rec, "is_shutting_down", lambda: True)
-    assert run(rec.announce_up(status.bot, checks=2, every=0)) is False
-    assert list(status.posts.values()) == [rec.DOWN_TEXT]
+@pytest.mark.parametrize("pinned", [True, False])
+def test_lounge_card_is_updated_in_place(monkeypatch, pinned):
+    import cogs.favourites as fav
+    monkeypatch.setenv("LAB_BASE_URL", "thecigarlounge.app")
+    monkeypatch.setattr(fav, "is_mod", lambda _i: True)
+    old = NS(author=NS(id=99), embeds=[NS(url="https://thecigarlounge.app")], edit=AsyncMock())
+    chan = NS(pins=AsyncMock(return_value=[old] if pinned else []), send=AsyncMock())
+    it = NS(channel=chan, client=NS(user=NS(id=99)), response=NS(send_message=AsyncMock()),
+            followup=NS(send=AsyncMock()))
+    cog = next(c for c in vars(fav).values() if isinstance(c, type) and hasattr(c, "setup_lounge"))
+    run(cog.setup_lounge.callback(NS(), it))
+    assert (old.edit.await_count, chan.send.await_count) == ((1, 0) if pinned else (0, 1))

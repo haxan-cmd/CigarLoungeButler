@@ -4,7 +4,6 @@ cogs/recovery.py — nothing about a submission may depend on one bot process st
   * Buttons   Submit Run / Dismiss / Edit keep working after a restart (fixed custom_ids,
               state rebuilt from the message or the DB). Dead pickers say what to press.
   * Catch-up  Scorecards posted while the bot was down get their prompt on the next boot.
-  * Status    "Restarting for an update" / "Updated and back up" in the submissions channel around a restart.
   * Repair    A run is saved with finished=FALSE. If its boards, card or post were cut off,
               the loop here finishes it through the same rebuild the Edit button uses.
 
@@ -62,45 +61,29 @@ async def _original(message):
         return None
 
 
-# ── Status line ───────────────────────────────────────────────────────────────
-# One message at a time: each notice replaces the last, so updates never pile up. The
-# pointer lives in index_posts because the copy that says "back up" is a different process.
+# ── Retired restart notices ───────────────────────────────────────────────────
 
-_STATUS = 'bot_status'
-DOWN_TEXT = ("\U0001f527 **Restarting for an update.** Back in a few seconds. You can still post your "
-             "scorecard, I'll pick it up when I return.")
-UP_TEXT = "\u2705 **Updated and back up.** Carry on."
-
-
-async def _set_status(bot, state, text):
+async def remove_status_notice(bot, checks=24, every=5):
+    """Restart notices were tried and dropped. The last copy that had them still posts one on
+    its way out, possibly after we are up, so watch for a couple of minutes, delete what it
+    left and clear the pointer. Later boots find no pointer and return at once."""
+    async def pointer():
+        return next((p for p in await _db.get_all_index_posts() if p[0] == 'bot_status'), None)
+    if not (await pointer() or ('', '', ''))[2]:
+        return
     channel = (bot.get_channel(config.SUBMISSIONS_CHANNEL_ID)
                or await bot.fetch_channel(config.SUBMISSIONS_CHANNEL_ID))
-    old = next((p[2] for p in await _db.get_all_index_posts() if p[0] == _STATUS), '')
-    message = await channel.send(text, silent=True)     # no notification for a 15 second restart
-    await _db.upsert_index_post(_STATUS, state, str(message.id))
-    if old:
-        try:
-            await channel.get_partial_message(int(old)).delete()
-        except discord.HTTPException:
-            pass
-
-
-async def announce_down(bot):
-    """Called by the copy being shut down (bot._graceful_shutdown)."""
-    await _set_status(bot, 'down', DOWN_TEXT)
-
-
-async def announce_up(bot, checks=24, every=5):
-    """Called by the new copy. It can be ready before the old one has said it is going, so
-    keep looking for a couple of minutes. No "down" notice (a crash) means nothing to say."""
+    removed = None
     for _ in range(checks):
-        if is_shutting_down():
-            return False         # we are the one going down now
-        if any(p[0] == _STATUS and p[1] == 'down' for p in await _db.get_all_index_posts()):
-            await _set_status(bot, 'up', UP_TEXT)
-            return True
+        current = (await pointer())[2]
+        if current and current != removed:
+            try:
+                await channel.get_partial_message(int(current)).delete()
+            except discord.HTTPException:
+                pass
+            removed = current
         await asyncio.sleep(every)
-    return False
+    await _db.upsert_index_post('bot_status', '', '')
 
 
 # ── Buttons ───────────────────────────────────────────────────────────────────
@@ -307,8 +290,8 @@ class RecoveryCog(commands.Cog):
                 print(f"[CATCHUP] failed: {e!r}")
         if not self._late_done:
             self._late_done = True
-            for name, err in zip(("back-up notice", "late sweep"), await asyncio.gather(
-                    announce_up(self.bot), self._late_sweep(), return_exceptions=True)):
+            for name, err in zip(("notice cleanup", "late sweep"), await asyncio.gather(
+                    remove_status_notice(self.bot), self._late_sweep(), return_exceptions=True)):
                 if isinstance(err, Exception):
                     print(f"[CATCHUP] {name} failed: {err!r}")
 

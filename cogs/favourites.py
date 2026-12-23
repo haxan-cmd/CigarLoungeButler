@@ -2191,20 +2191,24 @@ class FavouritesCog(commands.Cog):
         if not (base.startswith('http://') or base.startswith('https://')):
             base = 'https://' + base
         await interaction.response.send_message("Posting the Cigar Lounge links…", ephemeral=True)
-        # One pinned card. The title links to the landing page (the front door); the two
-        # deep links jump straight to their sections. Everything shares a top nav on the
-        # site, so any link lands you somewhere you can reach the rest.
-        _pretty = base.split('://', 1)[-1]  # e.g. thecigarlounge.app, for the display line
         emb = discord.Embed(
-            title="Cigar Lounge",
-            url=base or None,
-            description=("<:cigar:1444893851427803298> The community's stats and history, always up to date.\n\n"
-                         f"🏠 **[{_pretty} →]({base}/)**  ·  the front door\n"
-                         f"🏆 **[Hall of Fame →]({base}/hof)**  ·  champions of every season\n"
-                         f"📊 **[Stats Lab →]({base}/lab)**  ·  explore every run: correlations, trends, rankings\n\n"
-                         "*Opens in your browser · public pages, live from the records*"),
+            title="The Cigar Lounge", url=base,
+            description=(f"**[Players]({base}/players)**\nProfiles, form and weapon mastery\n\n"
+                         f"**[Hall of Fame]({base}/hof)**\nSeason champions and title holders\n\n"
+                         f"**[Stats Lab]({base}/lab)**\nRecords, rankings and trends"),
             color=0xe0a84c)
         try:
+            # Update the card already pinned here rather than stacking a second one.
+            old = None
+            for m in await interaction.channel.pins():
+                if (m.author.id == interaction.client.user.id and m.embeds
+                        and (m.embeds[0].url or '').rstrip('/') == base):
+                    old = m
+                    break
+            if old:
+                await old.edit(embed=emb)
+                await interaction.followup.send("Updated the card pinned here.", ephemeral=True)
+                return
             msg = await interaction.channel.send(embed=emb)
             try:
                 await msg.pin()

@@ -72,8 +72,6 @@ work (bounty credit, board placement) runs AFTER it in detached tasks. A restart
   it exists; after a restart `recovery.RunButtons` rebuilds the state. Don't change the ids.
 - During a deploy the old and new copies are BOTH connected and both get every event. Once
   shutting down, the old one drops new messages and commands (`ButlerBot.dispatch`).
-- `index_posts['bot_status']` = the one "Restarting for an update" / "Updated and back up" line in the
-  submissions channel. The dying copy posts down, the new copy replaces it with up.
 - `index_posts['submit_watermark']` = last scorecard prompted; on_ready prompts newer ones.
 - `BountyCog._credit_heal` (every 5 min) calls `bounty.heal_missed_credits`: first pass after
   boot looks back 48h, later ones 2h. TOP-UP ONLY to the recount from submissions, then runs
@@ -318,3 +316,7 @@ House rule, straight from the Butler's own system prompt: no em dashes in the
 Butler's own generated output (chat replies, blurbs, quips). Use a comma, colon,
 or period. This rule is about the Butler's voice; existing code comments and
 docs are not held to it, so do not churn the codebase to strip them.
+
+Interface copy (panels, page intros, footers, captions) is not the Butler: plain and short,
+say what the thing is and stop. No slogans or filler ("always up to date", "live from the
+records", "the front door"), no decorative emoji or arrows.
