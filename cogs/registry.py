@@ -1624,14 +1624,15 @@ _LOUNGE_MEMO = {'ver': None, 'data': None}
 
 
 async def _lounge_context(subs, ident, ver):
-    """(lounge_results, first_statlines, lounge_weapon_totals): the whole-lounge scans every profile needs.
+    """(lounge_results, first_statlines, lounge_weapon_totals, lounge_map_totals): the whole-lounge
+    scans every profile needs.
     Identical for every player, so memoised on the data version and run off the loop.
     `ver` must be read BEFORE `subs` was fetched, or stale rows could be kept as current."""
     from utils import profile as _prof
     if _LOUNGE_MEMO['data'] is None or _LOUNGE_MEMO['ver'] != ver:
         data = await asyncio.to_thread(
             lambda: (_prof.lounge_results(subs, ident), _prof.first_statlines(subs),
-                     _prof.lounge_weapon_totals(subs)))
+                     _prof.lounge_weapon_totals(subs), _prof.lounge_map_totals(subs)))
         _LOUNGE_MEMO.update(ver=ver, data=data)
         return data
     return _LOUNGE_MEMO['data']
@@ -1754,7 +1755,7 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
         _titles = []
 
     rows = _prof.own_rows(subs, key, ident)
-    _results, _firsts, _weapon_totals = await _lounge_context(subs, ident, _ver)
+    _results, _firsts, _weapon_totals, _map_totals = await _lounge_context(subs, ident, _ver)
     # Rivalries are deliberately NOT built here: the roster engine fuzzy-matches every
     # stored lobby roster and is far too slow for the main profile request. They'll be
     # served by a separate, lazily-fetched endpoint in the second pass.
@@ -1797,6 +1798,7 @@ async def build_profile_payload(player_name, discord_id, cached_data=None, guild
         'best_score': _prof.best_score(rows),
         'sides': _prof.side_split(rows),
         'maps': _prof.map_records(rows),
+        'map_usage': _prof.map_usage(rows, _map_totals),
         'recent': _prof.recent_form(rows, 15),
         'activity': _prof.activity(rows),
         'chivgamis': _prof.player_chivgamis(subs, key, ident, first=_firsts),

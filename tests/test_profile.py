@@ -159,3 +159,17 @@ def test_name_links_sends_old_names_to_the_registered_player():
     assert links['klein'] == 'Klein Main'          # no id on the row, known by in-game name
     assert links['noid'] == 'NoId'                 # a registry name is never re-pointed
     assert 'squanto' not in links and 'gone' not in links
+
+
+def test_map_usage_compares_each_map_and_side_with_everyone_else():
+    mine = ([row(str(i), 'Alpha', '1', td=130, k=60) for i in range(5)]                # Falmire Agatha
+            + [row(str(i), 'Alpha', '1', fac='Mason', td=90, k=40) for i in range(3)])
+    others = ([row(str(i), 'Bravo', '2', td=120, k=50) for i in range(10)]
+              + [row(str(i), 'Bravo', '2', fac='Mason', td=80, k=30) for i in range(10)])
+    junk = [row('x', 'Bravo', '2', td=999, feats='Resubmit'), row('y', 'Bravo', '2', mp='None')]
+    m, = P.map_usage(mine, P.lounge_map_totals(mine + others + junk))
+    assert (m['map'], m['runs'], m['avg_td'], m['vs_td'], m['vs_kills']) == ('Falmire', 8, 115, 15, 12.5)
+    a, b = m['sides']
+    assert (a['faction'], a['side'], a['runs'], a['vs_td'], a['vs_kills']) == ('Agatha', 'Attack', 5, 10, 10)
+    assert b['runs'] == 3 and b['avg_td'] == 90 and b['vs_td'] is None                 # thin sample
+    assert P.map_usage([], {}) == [] and P.map_usage(mine)[0]['vs_td'] is None

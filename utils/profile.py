@@ -239,6 +239,54 @@ def weapon_usage(rows, lounge=None, min_runs=5, min_others=10):
     return out
 
 
+def _map_key(row):
+    m = _s(_col(row, _MAP))
+    return (m, _s(_col(row, _FACTION))) if m and m.lower() != 'none' else None
+
+
+def lounge_map_totals(subs):
+    """{(map, faction): (runs, takedowns, kills)} over every listed run, for map_usage."""
+    out = defaultdict(lambda: [0, 0, 0])
+    for r in subs:
+        td, k, key = _i(_col(r, _TD)), _i(_col(r, _K)), _map_key(r)
+        if td is None or k is None or not key or len(r) <= _D or excluded(r):
+            continue
+        for i, v in enumerate((1, td, k)):
+            out[key][i] += v
+    return {key: tuple(t) for key, t in out.items()}
+
+
+def map_usage(rows, lounge=None, min_runs=5, min_others=10):
+    """[{map, runs, avg_td, avg_kills, vs_td, vs_kills, sides}], most played first. `sides`
+    holds the same numbers per faction, plus which side it plays ('Attack'/'Defense'/None).
+    vs_*: the average minus everyone ELSE's on that map (or map + faction), given
+    lounge_map_totals(). None on a thin sample from either side, as in weapon_usage."""
+    mine, everyone = defaultdict(dict), defaultdict(dict)
+    for (m, f), t in lounge_map_totals(rows).items():
+        mine[m][f] = t
+    for (m, f), t in (lounge or {}).items():
+        everyone[m][f] = t
+
+    def stats(own, total):
+        n, td, k = own
+        o_n, o_td, o_k = (a - b for a, b in zip(total, own))
+        fair = n >= min_runs and o_n >= min_others
+        return {'runs': n, 'avg_td': round(td / n, 1), 'avg_kills': round(k / n, 1),
+                'vs_td': round(td / n - o_td / o_n, 1) if fair else None,
+                'vs_kills': round(k / n - o_k / o_n, 1) if fair else None}
+
+    def add(ts):
+        return tuple(map(sum, zip(*ts))) or (0, 0, 0)
+
+    out = []
+    for m, by in mine.items():
+        sides = [{'faction': f, 'side': orientation(m, f), **stats(t, everyone[m].get(f, (0, 0, 0)))}
+                 for f, t in by.items()]
+        sides.sort(key=lambda x: (-x['runs'], x['faction']))
+        out.append({'map': m, **stats(add(by.values()), add(everyone[m].values())), 'sides': sides})
+    return sorted(out, key=lambda x: (-x['runs'], x['map']))
+
+
 def best_score(rows):
     """{value, link} of the highest scoreboard score, or None."""
     top = max(rows, key=lambda r: _i(_col(r, _SCORE)) or 0, default=None)

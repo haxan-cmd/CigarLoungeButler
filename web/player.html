@@ -155,6 +155,7 @@ a.game:hover{background:#383b44}
 .hstats b{display:block;font-size:18px;color:var(--ink)}
 /* arsenal */
 .ars{display:flex;flex-direction:column;gap:6px}
+.ars[hidden]{display:none}
 .arow{display:grid;grid-template-columns:130px minmax(0,1fr) 56px 72px 44px;gap:10px;align-items:center;font-size:12.5px}
 .arow .ab{height:8px;border-radius:4px;background:#ffffff0d;overflow:hidden}
 .arow .ab span{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--coral),var(--gold))}
@@ -169,6 +170,24 @@ a.game:hover{background:#383b44}
 .side .sv div{font-size:11.5px;color:var(--mut)}
 .side .sv b{display:block;font-size:16px;color:var(--ink)}
 /* maps */
+.mrow{display:grid;grid-template-columns:225px minmax(0,1fr) 96px 96px;gap:10px;align-items:center;font-size:12.5px}
+.mrow.hd{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+.mrow .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrow .nm small{color:var(--c);font-size:11px;margin-left:6px}
+.mrow .rb{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--mut)}
+.mrow .rb>span{flex:1;height:8px;border-radius:4px;background:#ffffff0d;overflow:hidden}
+.mrow .rb>span i{display:block;height:100%;border-radius:4px;background:var(--c)}
+.mrow .rb b{font-weight:400;min-width:24px}
+.mrow .av{display:flex;justify-content:flex-end;align-items:baseline;gap:7px}
+.mrow .av small{font-size:11px;min-width:34px;text-align:right}
+.mrow.hd .av{padding-right:41px}
+.seg{display:inline-flex;margin-left:auto;background:var(--panel2);border-radius:8px;padding:2px;gap:2px}
+.seg button{background:none;border:0;color:var(--mut);font:inherit;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:6px;cursor:pointer}
+.seg button:hover{color:var(--ink)}
+.seg button.on{background:#ffffff12;color:var(--gold)}
+@media(max-width:560px){.mrow{grid-template-columns:92px minmax(0,1fr) 44px 44px;gap:8px}
+  .mrow .av{flex-direction:column;align-items:flex-end;gap:0}.mrow .av small{min-width:0}.mrow.hd .av{padding:0}
+  .mrow .nm small{display:block;margin:0}}
 .maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
 .mp{border-radius:10px;padding:10px 12px}
 .mp .mn{font-weight:600;font-size:13px}
@@ -515,6 +534,32 @@ function honours(d){
   return h+'</div>';
 }
 
+// Runs per map, with averages against everyone else on the same map (or the same side of it).
+function mapUsage(d){
+  const ms=d.map_usage||[];
+  if(!ms.length) return '';
+  const vs=v=>v==null?'<small style="color:var(--mut)" title="Not enough runs to compare yet">–</small>'
+    :'<small style="color:'+(v>0?'var(--teal)':v<0?'var(--coral)':'var(--mut)')+'" title="Compared with everyone else here">'+(v>0?'+':v<0?'−':'')+num(Math.abs(v),1)+'</small>';
+  const table=(rows,k,hide)=>{
+    const max=Math.max(1,...rows.map(r=>r.runs));
+    return '<div class="ars" data-mu="'+k+'"'+(hide?' hidden':'')+'><div class="mrow hd"><span>Map</span><span>Runs</span><span class="av">TD</span><span class="av">Kills</span></div>'+
+      rows.map(r=>'<div class="mrow" style="--c:'+(r.faction?FAC_C[r.faction]||'var(--teal)':'var(--teal)')+'"><span class="nm" title="'+esc(r.map)+'">'+esc(r.map)+
+        (r.faction?'<small>'+esc(r.faction)+(r.side?' · '+(r.side==='Attack'?'attack':'defence'):'')+'</small>':'')+'</span>'+
+        '<span class="rb"><span><i style="width:'+(r.runs/max*100).toFixed(1)+'%"></i></span><b>'+num(r.runs)+'</b></span>'+
+        '<span class="av">'+num(r.avg_td,1)+vs(r.vs_td)+'</span><span class="av">'+num(r.avg_kills,1)+vs(r.vs_kills)+'</span></div>').join('')+'</div>';
+  };
+  const bySide=ms.flatMap(m=>m.sides.map(s=>({map:m.map,...s}))).sort((a,b)=>b.runs-a.runs||a.map.localeCompare(b.map));
+  return '<div class="card"><div class="sechead" style="--c:var(--teal)">Maps played <span class="seg" style="text-transform:none;letter-spacing:0">'+
+    '<button type="button" class="on" data-mub="map">By map</button><button type="button" data-mub="side">By side</button></span></div>'+
+    table(ms,'map')+table(bySide,'side',true)+
+    '<div class="muted" style="font-size:11.5px;margin-top:10px">Average takedowns and kills. Coloured numbers compare with everyone else.</div></div>';
+}
+root.addEventListener('click',e=>{
+  const b=e.target.closest('[data-mub]');if(!b) return;
+  root.querySelectorAll('[data-mub]').forEach(x=>x.classList.toggle('on',x===b));
+  root.querySelectorAll('[data-mu]').forEach(t=>{t.hidden=t.dataset.mu!==b.dataset.mub;});
+});
+
 function maps(d){
   // One tile per map, one line per faction. Every map shows: a cap sorted by runs
   // used to hide big games on rarely played maps.
@@ -558,6 +603,7 @@ function render(d){
     feats(d)+
     boards(d)+
     sides(d)+
+    mapUsage(d)+
     maps(d)+
     pair(chivgamis(d),peasant(d));
   const heat=root.querySelector('.heat');if(heat) heat.scrollLeft=heat.scrollWidth;   // phones: start at the latest weeks
