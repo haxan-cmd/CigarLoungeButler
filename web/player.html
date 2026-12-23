@@ -52,7 +52,8 @@ a{color:var(--gold)}
 .avatar{width:66px;height:66px;border-radius:50%;flex:none;padding:2px;
   background:conic-gradient(from 210deg,var(--gold),var(--coral),var(--lav),var(--teal),var(--gold))}
 .avatar>span{width:100%;height:100%;border-radius:50%;background:var(--panel);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--gold)}
-.hname{font-size:27px;font-weight:700;margin:0;line-height:1.15}
+.hinfo{flex:1;min-width:0}
+.hname{font-size:27px;font-weight:700;margin:0;line-height:1.15;overflow-wrap:anywhere}
 .hsub{color:var(--mut);font-size:13px;margin:3px 0 9px}
 .hsub b{color:var(--gold);font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -186,7 +187,9 @@ a.leg:hover{border-color:var(--c)}
 a.cg:hover{border-color:var(--c)}
 @media(max-width:860px){.two{grid-template-columns:1fr}.arow{grid-template-columns:100px minmax(0,1fr) 50px 64px 40px}}
 @media(max-width:560px){.arow{grid-template-columns:92px minmax(0,1fr) 46px 62px}.arow .best{display:none}.sides{grid-template-columns:1fr}}
-@media(max-width:760px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.hstat{margin-left:0;text-align:left}}
+@media(max-width:760px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{gap:14px}
+  .hstat{flex:0 0 100%;margin:0;padding-top:12px;border-top:1px solid var(--grid);text-align:left;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 7px}
+  .hstat .n{font-size:24px}.hstat .t{margin:0 0 0 auto}}
 .muted{color:var(--mut);font-size:13px}
 .loading{animation:pulse 1.4s ease-in-out infinite;color:var(--mut)}
 @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
@@ -240,7 +243,7 @@ function hero(d){
   let chips='';
   (d.titles||[]).forEach(t=>{chips+='<span class="chip title">'+emo(t.emoji)+esc(t.label)+'</span>';});
   (d.classes||[]).forEach(c=>{chips+='<span class="chip tint" style="--c:var(--lav)" title="'+esc(c.name)+' rank">'+emo(c.emoji)+esc(c.name)+' · '+esc(c.rank)+'</span>';});
-  return '<div class="card hero"><div class="avatar"><span>'+esc(initials)+'</span></div><div style="min-width:0;flex:1">'+
+  return '<div class="card hero"><div class="avatar"><span>'+esc(initials)+'</span></div><div class="hinfo">'+
     '<h1 class="hname">'+esc(d.name)+'</h1>'+
     '<div class="hsub">'+(d.title?'<b>'+esc(d.title)+'</b>':'')+(sub?' · '+sub:'')+'</div>'+
     '<div class="chips">'+chips+'</div></div>'+
@@ -263,7 +266,10 @@ function strip(d){
     let pt='<div class="p" title="Stats are ranked against the lounge from '+need+' runs"><span>'+(have<need?'Ranked at '+need+' runs':'&nbsp;')+'</span></div><div class="meter"></div>';
     if(pc&&pc.top_pct!=null){
       const fill=Math.max(4,100-pc.top_pct+1);
-      pt='<div class="p" title="'+ordinal(pc.rank)+' of '+pc.of+' players with '+need+'+ runs"><b>top '+pc.top_pct+'%</b><span>'+ordinal(pc.rank)+' / '+pc.of+'</span></div>'+
+      // Lower half counts from the other end, so last place isn't shown as "top 100%".
+      const low=pc.rank>(pc.of+1)/2;
+      const place=low?'bottom '+Math.max(1,Math.round((pc.of-pc.rank+1)/pc.of*100)):'top '+pc.top_pct;
+      pt='<div class="p" title="'+ordinal(pc.rank)+' of '+pc.of+' players with '+need+'+ runs"><b>'+place+'%</b><span>'+ordinal(pc.rank)+' / '+pc.of+'</span></div>'+
          '<div class="meter"><span style="width:'+fill+'%"></span></div>';
     }
     const href='/lab?view=ranking&stat='+(LAB[k]||k)+'&hl='+encodeURIComponent(d.name||NAME);
@@ -554,6 +560,7 @@ function render(d){
     sides(d)+
     maps(d)+
     pair(chivgamis(d),peasant(d));
+  const heat=root.querySelector('.heat');if(heat) heat.scrollLeft=heat.scrollWidth;   // phones: start at the latest weeks
   loadRivals();
 }
 
