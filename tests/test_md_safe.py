@@ -20,3 +20,15 @@ def test_legit_names_untouched():
 def test_empty_and_none():
     assert md_safe("") == ""
     assert md_safe(None) is None
+
+
+def test_chat_link_keeps_emoji_out_of_the_label():
+    # INCIDENT: "[Arod927 Devolved 🤡](https://...)" was posted as raw text.
+    from utils.parsing import chat_link
+    assert chat_link("Arod927 Devolved \U0001f921", "U") == "[Arod927 Devolved](U) \U0001f921"
+    assert chat_link("\U0001f33f Shiso is Bᵘⁿᶻ", "U") == "\U0001f33f [Shiso is Bᵘⁿᶻ](U)"
+    assert chat_link("Bob ❤️ Dole Jr", "U") == "Bob ❤️ [Dole Jr](U)"
+    assert chat_link("Battle Axe", "U") == "[Battle Axe](U)"
+    assert chat_link("Massive Σggplant", "U") == "[Massive Σggplant](U)"
+    assert chat_link("\U0001f921", "U") == "\U0001f921"
+    assert chat_link("x](evil)[", "U") == "[x(evil)](U)"

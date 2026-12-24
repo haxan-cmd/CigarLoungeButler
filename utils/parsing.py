@@ -133,3 +133,18 @@ def md_safe(s):
     if not s:
         return s
     return str(s).replace('[', '').replace(']', '')
+
+
+# Emoji and the joiners/modifiers that go with them.
+_EMOJI_RUN = re.compile('[\U0001F000-\U0001FAFF\U000E0020-\U000E007F\u2190-\u21FF\u2300-\u23FF'
+                        '\u2460-\u24FF\u25A0-\u27BF\u2900-\u297F\u2B00-\u2BFF\u3030\u303D\u3297\u3299'
+                        '\u00A9\u00AE\u2122\u200D\u20E3\uFE0F]+')
+
+
+def chat_link(text, url):
+    """'[text](url)' for an ordinary message. There Discord prints the raw markdown if the
+    label holds an emoji (embeds don't mind), so only the longest emoji-free part is linked:
+    'Arod927 Devolved 🤡' -> '[Arod927 Devolved](url) 🤡'. No such part, no link."""
+    s = md_safe(text) or ''
+    part = max((p.strip() for p in _EMOJI_RUN.split(s)), key=len)
+    return s.replace(part, f'[{part}]({url})', 1) if part else s
