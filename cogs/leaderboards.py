@@ -2248,6 +2248,45 @@ def _map_kills_ranking(lb_name, all_subs, top=10):
     return [(name, k, link, did) for k, name, link, did in rows]
 
 
+def _best_runs(subs, names):
+    """{board: {is_vip: {'td' | 'kills': {player key: entry}}}} from runs: each player's best
+    takedown and kill game per weapon and per "{Map} - {Faction}", VIP and non-VIP apart. The
+    website's VIP switch needs both; the stored boards only hold one of them."""
+    out = {}
+    for s in subs or []:
+        if len(s) < 13 or 'Unlisted' in str(s[11] or ''):
+            continue
+        did, name, vip = (s[2] or '').strip(), (s[1] or '').strip(), is_vip(s[10])
+        mp = config.MAP_ALIASES.get((s[5] or '').strip().lower(), (s[5] or '').strip())
+        boards = [(s[3] or '').strip(), f"{mp} - {(s[6] or '').strip()}" if mp and s[6] else '']
+        for metric, col in (('td', 7), ('kills', 8)):
+            try:
+                score = int(s[col])
+            except (ValueError, TypeError):
+                continue
+            if score <= 0 or not (did or name):
+                continue
+            e = {'name': names.get(did) or name, 'did': did, 'score': score,
+                 'link': (s[12] or '').strip(), 'vip': vip}
+            for b in boards:
+                if b:
+                    top = out.setdefault(b, {}).setdefault(vip, {}).setdefault(metric, {})
+                    k = did or name.lower()
+                    if k not in top or score > top[k]['score']:
+                        top[k] = e
+    return out
+
+
+def _top_entries(*lists, top=10):
+    """One top list from several, each player's best only."""
+    best = {}
+    for e in (e for lst in lists for e in lst):
+        k = e['did'] or e['name'].lower()
+        if k not in best or e['score'] > best[k]['score']:
+            best[k] = e
+    return sorted(best.values(), key=lambda e: -e['score'])[:top]
+
+
 async def build_alltime_boards_payload():
     """Every reset's boards and the current ones merged into one all-time set."""
     from utils.board_reset import alltime_rows
@@ -2292,6 +2331,7 @@ async def build_boards_payload(ld=None, subs=None):
             'link': _lnk, 'vip': _link_vip.get(_lnk, False)})
     for bn in grouped:
         grouped[bn].sort(key=lambda x: -x['score'])
+    runs = _best_runs(subs, ov)
     names = set(grouped.keys())
     try:
         names |= {r['Leaderboard Name'] for r in await _get_lb_records()}
@@ -2304,10 +2344,15 @@ async def build_boards_payload(ld=None, subs=None):
     def _kills(rows):
         out = []
         for kr in (rows or [])[:10]:
-            out.append({'name': kr[0], 'kills': kr[1],
+            out.append({'name': kr[0], 'kills': kr[1], 'vip': _link_vip.get(kr[2] if len(kr) > 2 else '', False),
                         'link': (kr[2] if len(kr) > 2 else ''), 'did': (kr[3] if len(kr) > 3 else '')})
         return out
 
+    def _runs(bn, vip, metric):
+        return runs.get(bn, {}).get(vip, {}).get(metric, {}).values()
+
+    # by_vip: the lists for the website's VIP switch, other than the board as it stands
+    # (weapon boards leave VIP out, map boards include it).
     out = {}
     maps = {}
     for bn, entries in grouped.items():
@@ -2325,6 +2370,10 @@ async def build_boards_payload(ld=None, subs=None):
                 lr, wr, _rmin = await compute_board_ratings(bn, True, subs)
                 maps.setdefault(_mp, {'kind': 'map', 'map': _mp, 'factions': []})['factions'].append({
                     'faction': _fac, 'entries': entries[:10],
+                    'by_vip': {
+                        'novip': {'td': _top_entries((e for e in entries if not e['vip']), _runs(bn, False, 'td')),
+                                  'kills': _top_entries(_runs(bn, False, 'kills'))},
+                        'vip': {m: _top_entries(_runs(bn, True, m)) for m in ('td', 'kills')}},
                     'kills': _kills(_map_kills_ranking(bn, subs)),
                     'kill_share': _rate(lr), 'warlord': _rate(wr)})
             elif kind == 'weapon':
@@ -2332,6 +2381,10 @@ async def build_boards_payload(ld=None, subs=None):
                 _kb = grouped.get(_kills_board_name(bn))
                 out[bn] = {
                     'kind': 'weapon', 'entries': entries[:10],
+                    'by_vip': {
+                        'all': {'td': _top_entries(entries, _runs(bn, True, 'td')),
+                                'kills': _top_entries(_kb or [], _runs(bn, True, 'kills'))},
+                        'vip': {m: _top_entries(_runs(bn, True, m)) for m in ('td', 'kills')}},
                     'lethality': _rate(lr), 'warlord': _rate(wr), 'kill_share': None,
                     'kills': ([{'name': e['name'], 'kills': e['score'], 'link': e['link'],
                                 'did': e['did']} for e in _kb[:10]] if _kb else None)}

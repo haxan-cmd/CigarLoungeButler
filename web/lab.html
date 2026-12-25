@@ -262,7 +262,7 @@ const state={
            agg:['total','games'].indexOf(qp.get('agg'))>=0?qp.get('agg'):'avg',q:'',hl:qp.get('hl')||'',
            vip:['out','in','only'].indexOf(qp.get('vips'))>=0?qp.get('vips'):''},
   weapons:{by:'runs',order:'asc',archer:'hide'},
-  boards:{map:'',weapon:'',feat:''},
+  boards:{map:'',weapon:'',feat:''}, vipFilter:{},
   filtersOpen:false,
   filters:{player:qp.get('player')||'',weapon:qp.get('weapon')||'',cls:qp.get('class')||'',
            grip:qp.get('grip')||'',faction:qp.get('faction')||'',map:qp.get('map')||'',side:qp.get('side')||'',vip:qp.get('vip')||'',diff:qp.get('diff')||''}
@@ -1143,8 +1143,17 @@ function _brow(i,nm,sc,lk,suffix,vip){
   const _v=vip?raw(' <span style="font-size:9px;font-weight:700;color:#e0b64a;border:1px solid #6a5a2a;border-radius:6px;padding:0 4px;margin-left:5px;vertical-align:middle">VIP</span>'):'';
   return html`<div class="brow${i===0?' top':''}"><span class="rk">${i+1}.</span><span class="bnm">${raw(plink(nm))}${_v}</span><span class="bsc">${sc}${suffix||''}</span>${lk?html` <a href="${lk}" target="_blank" rel="noopener" title="Open the submission" style="color:var(--blue);flex:none">↗</a>`:''}</div>`;
 }
+// Weapon boards leave VIP out unless asked; map and feat boards include it.
+function _vipMode(kind){return state.vipFilter[kind]||(kind==='weapon'?'novip':'all');}
+// A weapon's or map side's takedown ('td') or kills list for the chosen VIP setting.
+function _vipList(o,metric,kind){
+  const m=_vipMode(kind), v=(o.by_vip||{})[m];
+  if(v) return v[metric]||[];
+  const base=metric==='td'?(o.entries||[]):(o.kills||[]).map(k=>({name:k.name,score:k.kills,link:k.link,vip:k.vip}));
+  return m==='vip'?base.filter(e=>e.vip):base;
+}
 function _vipFilter(list){
-  const m=(state.vipFilter||'all');
+  const m=_vipMode('feat');
   if(m==='vip') return (list||[]).filter(function(e){return e&&e.vip;});
   if(m==='novip') return (list||[]).filter(function(e){return e&&!e.vip;});
   return list||[];
@@ -1194,13 +1203,11 @@ function renderBoardCategory(kind){
   sel.innerHTML=names.map(function(n){return '<option value="'+esc(n)+'"'+(n===state.boards[kind]?' selected':'')+'>'+esc(n)+'</option>';}).join('');
   sel.addEventListener('change',function(){state.boards[kind]=sel.value;renderBoardCategory(kind);});
   f.appendChild(sel); ctrl.appendChild(f);
-  // VIP filter — feat + map boards include VIP runs; hide or isolate them here.
-  // (Weapon boards never carry VIP, so 'VIP only' will read empty there.)
   const fv=document.createElement('div'); fv.className='f'; fv.innerHTML='<label>VIP</label>';
   const vsel=document.createElement('select');
   vsel.innerHTML=[['all','All runs'],['novip','Hide VIP'],['vip','VIP only']].map(function(o){
-    return '<option value="'+o[0]+'"'+(((state.vipFilter||'all')===o[0])?' selected':'')+'>'+o[1]+'</option>';}).join('');
-  vsel.addEventListener('change',function(){state.vipFilter=vsel.value;renderBoardCategory(kind);});
+    return '<option value="'+o[0]+'"'+((_vipMode(kind)===o[0])?' selected':'')+'>'+o[1]+'</option>';}).join('');
+  vsel.addEventListener('change',function(){state.vipFilter[kind]=vsel.value;renderBoardCategory(kind);});
   fv.appendChild(vsel); ctrl.appendChild(fv);
   view.appendChild(ctrl);
   if(S.saved){ const n=document.createElement('div'); n.style.cssText='color:var(--mut);font-size:12.5px;margin:0 0 10px';
@@ -1208,22 +1215,26 @@ function renderBoardCategory(kind){
   const name=state.boards[kind], B=BOARDS[name]||{};
   const lethE=(EMOJI.titles&&EMOJI.titles.Lethality)?emojiImg(EMOJI.titles.Lethality):'🧪';
   const warE=(EMOJI.titles&&EMOJI.titles.Warlord)?emojiImg(EMOJI.titles.Warlord):'🛡️';
+  // The rating sections never count VIP, so they don't belong under "VIP only".
+  const vipM=_vipMode(kind), rate=(t,e,r)=>vipM==='vip'?'':_rateSection(t,e,r);
+  const rows=l=>l.slice(0,10).map((e,i)=>_brow(i,e.name,e.score,e.link,'',e.vip));
+  const none=raw('<div style="color:var(--mut);font-size:12.5px">None yet.</div>');
   const card=document.createElement('div'); card.className='card';
   let body;
   if(kind==='map'){
     body=html`<div class="bhead">🗺️ ${B.map||name}</div>${(B.factions||[]).map(function(fs){
       const col=FACTION_THEME[fs.faction]||'#8b8f9a';
       const crest=(EMOJI.factions&&EMOJI.factions[fs.faction])?emojiImg(EMOJI.factions[fs.faction]):'';
-      return html`<div class="facsec" style="border-left-color:${col}"><div class="bhead" style="font-size:15px;color:${col}">${crest} ${fs.faction}</div><div class="bsub">Takedowns</div>${_vipFilter(fs.entries).slice(0,10).map((e,i)=>_brow(i,e.name,e.score,e.link,'',e.vip))}${_rateSection('Warlord',warE,fs.warlord)}${(fs.kills&&fs.kills.length)?html`<div class="bsub">Kills</div>${fs.kills.map((k,i)=>_brow(i,k.name,k.kills,k.link,''))}`:''}${_rateSection('Kill Share',lethE,fs.kill_share)}</div>`;
+      return html`<div class="facsec" style="border-left-color:${col}"><div class="bhead" style="font-size:15px;color:${col}">${crest} ${fs.faction}</div><div class="bsub">Takedowns</div>${_vipList(fs,'td',kind).length?rows(_vipList(fs,'td',kind)):none}${rate('Warlord',warE,fs.warlord)}${_vipList(fs,'kills',kind).length?html`<div class="bsub">Kills</div>${rows(_vipList(fs,'kills',kind))}`:''}${rate('Kill Share',lethE,fs.kill_share)}</div>`;
     })}`;
   } else {
     const wkey=name.toLowerCase().replace(/[^a-z0-9]/g,'');
-    const entries=_vipFilter(B.entries||[]), kills=(B.kills&&B.kills.length)?B.kills:null;
-    const noData=!entries.length && !kills;
+    const entries=kind==='feat'?_vipFilter(B.entries||[]):_vipList(B,'td',kind), kills=kind==='feat'?[]:_vipList(B,'kills',kind);
+    const noData=!entries.length && !kills.length;
     body=html`<div class="bhead">${kind==='weapon'?html`<img class="wimg" src="/assets/weapons/${wkey}.webp" alt="" onerror="this.remove()">`:''}${name}</div>`
       +html`<div style="font-size:11.5px;color:var(--mut);margin:2px 0 4px">${kind==='feat'?'Feat board':'Weapon board'}</div>`
       +(noData?html`<div class="empty">No entries yet.</div>`
-        :html`${kind==='feat'?'':html`<div class="bsub">Takedowns</div>`}${(kind==='feat'?entries:entries.slice(0,10)).map((e,i)=>_brow(i,e.name,e.score,e.link,'',e.vip))}${_rateSection('Warlord',warE,B.warlord)}${kills?html`<div class="bsub">Kills</div>${kills.map((k,i)=>_brow(i,k.name,k.kills,k.link,''))}`:''}${_rateSection('Lethality',lethE,B.lethality)}`);
+        :html`${kind==='feat'?'':html`<div class="bsub">Takedowns</div>`}${kind==='feat'?entries.map((e,i)=>_brow(i,e.name,e.score,e.link,'',e.vip)):entries.length?rows(entries):none}${rate('Warlord',warE,B.warlord)}${kills.length?html`<div class="bsub">Kills</div>${rows(kills)}`:''}${rate('Lethality',lethE,B.lethality)}`);
   }
   card.innerHTML=html`<img class="bspacer" src="/assets/WMMR_Spacer_Top.png" alt="" onerror="this.remove()">${raw(String(body))}<img class="bspacer" src="/assets/WMMR_Spacer_Bottom.png" alt="" style="margin-top:12px" onerror="this.remove()">`;
   view.appendChild(card);
