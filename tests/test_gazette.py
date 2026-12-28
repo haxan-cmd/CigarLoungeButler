@@ -47,7 +47,7 @@ def test_last_story_is_kept_for_something_different():
 
 def test_wording():
     st = G.write_up([row('Arod927 Devolved \U0001f921', 150, 101, '100 Kills', vip='Yes'), row('B', 120, 50)])
-    assert st[0]['headline'] == "AROD927 DEVOLVED PILES UP 101 KILLS WITH THE MAUL"
+    assert st[0]['headline'] == "Arod927 Devolved piles up 101 kills with the Maul"
     assert st[0]['stats'].endswith('Falmire/Agatha · VIP') and 'VIP' not in st[1]['stats']
 
 
@@ -65,7 +65,7 @@ def item(**kw):
 def test_chat_items_must_be_about_people_who_spoke():
     out = talk([item(), item(people=['Nobody']), item(people=[]), item(body='He is a retard.'),
                 item(people=['DC']), item(body='See http://x.y'), 'junk'])
-    assert [i['headline'] for i in out['items']] == ['FILM BEATS DUTY'] * 2
+    assert [i['headline'] for i in out['items']] == ['Film beats duty'] * 2
 
 
 def test_quotes_must_be_real():
@@ -90,3 +90,17 @@ def test_goes_out_once_an_evening():
     assert not G.due(now, now - timedelta(minutes=3)) and not G.due(now.replace(hour=20, minute=20), None)
     assert G.due(now.replace(hour=23), now - timedelta(hours=26))        # late after a restart
     assert not G.due(datetime(2026, 12, 28, 9), datetime(2026, 12, 26, 20, 30))  # waits for the evening
+
+
+def test_layout_is_readable_text_and_fits():
+    a = row('Boe_', 150, 101, '100 Kills')
+    a[12] = 'https://discord.com/channels/1/2/3'
+    st = G.write_up([a, row('B', 120, 50)])
+    chat = {'items': [{'headline': 'Film beats duty', 'body': 'He stayed in.'}], 'quote': {'who': 'DC', 'text': 'no'}}
+    out = G.layout(st, ['C 140/100'], chat, 'New chivgami lines: X 1/2/3', lambda s: s.replace('_', '\\_'))
+    assert out[0].startswith('## Boe\\_ piles up') and '[run](https://discord.com/channels/1/2/3)' in out[0]
+    assert '[run]' not in out[1] and len(out) == 5 and out[3].startswith('## Around the Lounge')
+    big = {'items': [{'headline': 'h' * 90, 'body': 'b' * 300}] * 4, 'quote': None}
+    many = G.write_up([row('N' * 32, 150, 101, '100 Kills, Brutal, Flawless')] * 6)
+    assert sum(map(len, G.layout(many, ['x' * 40] * 10, big, 'c' * 900))) <= 3900
+    assert G.layout([], (), chat)[0].startswith('## Around')

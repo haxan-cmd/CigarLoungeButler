@@ -304,111 +304,70 @@ def render_breakdown(*, title, subtitle, pairs, value_label, footer,
     return buf.getvalue()
 
 
-def render_gazette(date_label, stories, also=(), talk=None) -> bytes:
-    """The daily Gazette as an unrolled scroll: tall, narrow, one column. stories = dicts
-    {'headline','stats','body'}, the first is the lead. also = short strings for the other
-    milestone runs. talk = {'items': [{'headline','body'}], 'quote': {'who','text'} | None}
-    from gazette.parse_talk, or None. The page is as long as what's on it."""
-    import textwrap
+def render_gazette_ends(date_label):
+    """(top, foot) PNGs for the Gazette post: the scroll's title end and its rolled bottom.
+    Discord shows a picture at most 350px tall but up to 550px wide, so these are wide and the
+    news between them is ordinary message text."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     import numpy as np
-    _ensure_font()
-    PAPER, INK, MUT2, RULE = '#efe7d4', '#211d16', '#6c5e46', '#3a3227'
-    W, L, R = 7.2, 0.95, 6.25         # inches: page width, text left and right edges
-    MID = (L + R) / 2
-    ops = []                          # drawn once the height is known; y = inches from the top
-    y = 1.0
+    INK, MUT2, RULE = '#211d16', '#6c5e46', '#3a3227'
+    W, rgb = 11.0, matplotlib.colors.to_rgb
 
-    def text(s, size, x=L, ha='left', weight='normal', color=INK, style='normal'):
-        ops.append(('t', x, y, s, size, ha, weight, color, style))
+    def page(H):
+        fig = plt.figure(figsize=(W, H))
+        ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, W); ax.set_ylim(H, 0); ax.axis('off')
+        return fig, ax
 
-    def rule(lw=1.0, x0=L, x1=R):
-        ops.append(('r', x0, x1, y, lw))
+    def sheet(ax, y0, y1, torn, seed):
+        """Parchment from y0 to y1 with a torn edge at `torn` (one of the two)."""
+        shade = np.abs(np.linspace(-1, 1, 500)) ** 6 * 0.16
+        im = ax.imshow(np.array(rgb('#efe7d4'))[None, None, :] * (1 - shade[None, :, None]),
+                       extent=(0.35, W - 0.35, y1, y0), aspect='auto', zorder=0)
+        xs = np.linspace(0.35, W - 0.35, 90)
+        rough = np.random.default_rng(seed).random(90)
+        rough = 0.07 * np.convolve(rough, np.ones(9) / 9, 'same') + 0.04 * rough
+        edge = torn + rough * (-1 if torn == y1 else 1)
+        far = y0 if torn == y1 else y1
+        clip = plt.Polygon(list(zip(xs, edge)) + [(W - 0.35, far), (0.35, far)], closed=True, transform=ax.transData)
+        im.set_clip_path(clip)
 
-    def para(s, size, chars, gap, **kw):
-        nonlocal y
-        for ln in textwrap.wrap(s or '', chars):
-            text(ln, size, **kw)
-            y += gap
-
-    def section(title):
-        nonlocal y
-        y += 0.10
-        rule(2.4); y += 0.10
-        text(title, 11.5, x=MID, ha='center', weight='bold', color=MUT2); y += 0.27
-        rule(0.8); y += 0.20
-
-    rule(2.6); y += 0.10
-    text('T H E   C I G A R   L O U N G E', 9.5, x=MID, ha='center', weight='bold', color=MUT2); y += 0.22
-    text('THE GAZETTE', 39, x=MID, ha='center', weight='bold'); y += 0.72
-    rule(0.8); y += 0.09
-    text(f"{date_label}   ·   REPORTED BY THE BUTLER", 8.5, x=MID, ha='center', weight='bold', color=MUT2); y += 0.22
-    rule(2.6); y += 0.22
-
-    for n, st in enumerate(stories):
-        big = n == 0
-        para(st.get('headline'), 19 if big else 13, 27 if big else 39, 0.33 if big else 0.235, weight='bold')
-        y += 0.03
-        para(st.get('stats'), 10 if big else 9, 66 if big else 72, 0.20, weight='bold', color=MUT2)
-        para(st.get('body'), 10.5 if big else 10, 64 if big else 68, 0.20)
-        y += 0.17
-        if big and len(stories) > 1:
-            rule(0.8); y += 0.20
-
-    if also:
-        section('ALSO IN THE HUNDREDS')
-        para('  ·  '.join(also), 10, 66, 0.21)
-        y += 0.08
-
-    if talk:
-        section('AROUND THE LOUNGE')
-        for n, it in enumerate(talk.get('items') or []):
-            para(it['headline'], 15 if n == 0 else 12.5, 34 if n == 0 else 40, 0.265 if n == 0 else 0.23, weight='bold')
-            y += 0.03
-            para(it['body'], 10.5 if n == 0 else 10, 64 if n == 0 else 68, 0.20)
-            y += 0.17
-        q = talk.get('quote')
-        if q:
-            rule(0.8, MID - 0.9, MID + 0.9); y += 0.17
-            para(f"\u201c{q['text']}\u201d", 12.5, 48, 0.25, x=MID, ha='center', style='italic')
-            y += 0.02
-            text(f"{q['who']}, overheard", 9, x=MID, ha='center', weight='bold', color=MUT2); y += 0.26
-
-    y += 0.04
-    rule(2.2); y += 0.08
-    text('ALL THE RUNS FIT TO PRINT', 7.5, x=MID, ha='center', weight='bold', color=MUT2)
-    H = y + 1.0
-
-    fig = plt.figure(figsize=(W, H))
-    ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, W); ax.set_ylim(H, 0); ax.axis('off')
-    # The sheet, darker toward its edges, between two rolled ends.
-    shade = np.abs(np.linspace(-1, 1, 400)) ** 5 * 0.16
-    base = np.array(matplotlib.colors.to_rgb(PAPER))
-    ax.imshow((base[None, None, :] * (1 - shade[None, :, None])), extent=(0.42, W - 0.42, H - 0.42, 0.42),
-              aspect='auto', zorder=0)
-    for top in (0.18, H - 0.66):
+    def roll(ax, top):
         curve = np.sin(np.linspace(0.12, np.pi - 0.12, 120)) ** 0.6
-        roll = np.array(matplotlib.colors.to_rgb('#e2d5b8'))[None, None, :] * (0.52 + 0.50 * curve[:, None, None])
-        ax.imshow(np.clip(roll, 0, 1), extent=(0.24, W - 0.24, top + 0.48, top), aspect='auto', zorder=2)
-        for x in (0.10, W - 0.24):
-            ax.add_patch(plt.Rectangle((x, top + 0.07), 0.14, 0.34, color='#5a3d22', zorder=2))
-    inner = 0.66                      # the shadow each roll throws on the sheet
-    for y0, y1, a in ((inner, inner + 0.16, (0.28, 0)), (H - inner - 0.16, H - inner, (0, 0.28))):
-        ramp = np.zeros((40, 1, 4)); ramp[:, 0, 3] = np.linspace(a[0], a[1], 40)
-        ax.imshow(ramp, extent=(0.42, W - 0.42, y1, y0), aspect='auto', zorder=1)
-    ax.set_xlim(0, W); ax.set_ylim(H, 0)
-    for op in ops:
-        if op[0] == 'r':
-            ax.plot([op[1], op[2]], [op[3], op[3]], color=RULE, lw=op[4], solid_capstyle='butt', zorder=3)
-        else:
-            _, x, yy, s_, size, ha, weight, color, style = op
-            ax.text(x, yy, s_.replace('$', r'\$'), fontsize=size, ha=ha, va='top', fontweight=weight, color=color,
-                    style=style, family=['DejaVu Serif', 'DejaVu Sans'], zorder=3)
-    buf = io.BytesIO(); fig.savefig(buf, format='png', dpi=150, transparent=True)
-    plt.close(fig)
-    return buf.getvalue()
+        ax.imshow(np.clip(np.array(rgb('#e2d5b8'))[None, None, :] * (0.52 + 0.50 * curve[:, None, None]), 0, 1),
+                  extent=(0.22, W - 0.22, top + 0.52, top), aspect='auto', zorder=2)
+        for x in (0.06, W - 0.22):
+            ax.add_patch(plt.Rectangle((x, top + 0.08), 0.16, 0.36, color='#5a3d22', zorder=2))
+
+    def shadow(ax, y0, y1, a0, a1):
+        ramp = np.zeros((40, 1, 4)); ramp[:, 0, 3] = np.linspace(a0, a1, 40)
+        ax.imshow(ramp, extent=(0.35, W - 0.35, y1, y0), aspect='auto', zorder=1)
+
+    def png(fig, ax, H):
+        ax.set_xlim(0, W); ax.set_ylim(H, 0)
+        buf = io.BytesIO(); fig.savefig(buf, format='png', dpi=110, transparent=True); plt.close(fig)
+        return buf.getvalue()
+
+    H = 3.3
+    fig, ax = page(H)
+    sheet(ax, 0.30, H - 0.04, H - 0.04, 7); shadow(ax, 0.56, 0.76, 0.28, 0); roll(ax, 0.06)
+
+    def text(y, s, size, color=INK):
+        ax.text(W / 2, y, s, fontsize=size, ha='center', va='center', fontweight='bold', color=color,
+                family='DejaVu Serif', zorder=3)
+
+    def rule(y, lw):
+        ax.plot([0.9, W - 0.9], [y, y], color=RULE, lw=lw, solid_capstyle='butt', zorder=3)
+    text(0.98, 'T H E   C I G A R   L O U N G E', 14, MUT2)
+    text(1.63, 'THE GAZETTE', 62)
+    rule(2.25, 1.2); text(2.49, date_label, 15, MUT2); rule(2.73, 3.2)
+    top = png(fig, ax, H)
+
+    H = 1.0
+    fig, ax = page(H)
+    sheet(ax, 0.04, 0.70, 0.04, 11); shadow(ax, 0.26, 0.44, 0, 0.28); roll(ax, 0.42)
+    return top, png(fig, ax, H)
 
 
 def render_season_card(*, player, season_label, gp, rank, field_size,

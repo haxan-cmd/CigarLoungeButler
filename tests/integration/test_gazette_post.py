@@ -32,7 +32,9 @@ def test_posts_once_and_survives_a_broken_summary(monkeypatch):
             return gen()
 
         async def send(self, content=None, **kw):
-            sent.append((content, kw))
+            import json
+            view = kw.get('view')
+            sent.append((json.dumps(view.to_components(), ensure_ascii=False) if view else content, kw))
     guild = NS(get_channel=lambda _i: Ch(), me=NS(id=99))
     run = [''] * 27
     run[1], run[2], run[3], run[5], run[6], run[7], run[8], run[9], run[11] = 'DC', '1', 'Maul', 'Falmire', 'Agatha', '150', '104', '9', '100 Kills'
@@ -68,11 +70,12 @@ def test_posts_once_and_survives_a_broken_summary(monkeypatch):
         tick = per.PersonalityCog.run_of_the_day.coro
         posts[:] = [['job:gazette', str(int((evening - timedelta(days=1)).timestamp())), '']]
         await tick(cog)
-        assert len(sent) == 1 and '104 KILLS' in sent[0][0] and 'MAUL ON TRIAL' in sent[0][0]
-        assert sent[0][1]['file'].filename == 'cigar_gazette.png' and 'P1: I think' in asked[0]
+        assert len(sent) == 1 and '104 kills' in sent[0][0] and 'Maul on trial' in sent[0][0]
+        assert [f.filename for f in sent[0][1]['files']] == ['gazette_top.png', 'gazette_foot.png']
+        assert all(f'attachment://{f.filename}' in sent[0][0] for f in sent[0][1]['files']) and 'P1: I think' in asked[0]
         posts[:] = [['job:gazette', str(int(evening.timestamp())), '']]
         await tick(cog)
         assert len(sent) == 1                       # already out today
         await cog._run_run_of_the_day(force=True)   # the AI answers nonsense: still a page
-        assert len(sent) == 2 and 'MAUL ON TRIAL' not in sent[1][0]
+        assert len(sent) == 2 and 'Maul on trial' not in sent[1][0]
     asyncio.run(go())

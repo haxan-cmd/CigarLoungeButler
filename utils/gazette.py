@@ -32,7 +32,7 @@ def _feats(row):
 
 
 def plain(name):
-    """A name without emoji: the page's font has none and prints boxes."""
+    """A name without emoji."""
     return ' '.join(_EMOJI_RUN.sub(' ', name or '').split()) or 'A citizen'
 
 
@@ -112,9 +112,6 @@ _HL = {
     'plain': ["{nm} posts {td} takedowns on {mp}", "{nm} logs {td} on {mp}",
               "{nm} turns in {td} takedowns on {mp}", "A tidy {td} for {nm} on {mp}"],
 }
-_FLAT = ["A clean, decisive showing.", "Efficient work, little to embellish.",
-         "No feats to report, only competence.", "Quietly effective.",
-         "The numbers speak; the Butler will not."]
 _LEADIN = ["Featuring", "Complete with", "Notable for", "The ledger:", "On the night,"]
 
 
@@ -138,11 +135,11 @@ def _kind(row):
 def statline(row):
     where = '/'.join(p for p in (_s(row, 5), _s(row, 6)) if p)
     tail = ' · '.join(p for p in (_s(row, 3), where, 'VIP' if is_vip(_s(row, 10)) else '') if p)
-    return f"{_i(row, 7)} TD · {_i(row, 8)} K · {_i(row, 9)} D" + (f"  —  {tail}" if tail else '')
+    return f"{_i(row, 7)} TD · {_i(row, 8)} K · {_i(row, 9)} D" + (f" · {tail}" if tail else '')
 
 
 def write_up(rows):
-    """[{headline, stats, body}]. Phrases rotate so no two stories on a page read the same."""
+    """[{headline, stats, body, link}]. `body` is empty when there's nothing to add. Phrases rotate so no two stories on a page read the same."""
     used, out = {}, []
 
     def turn(key, pool):
@@ -164,8 +161,8 @@ def write_up(rows):
             share = 0
         if 15 <= share <= 100:
             bits.append(f"{share:.0f}% kill share")
-        out.append({'headline': head.upper(), 'stats': statline(r),
-                    'body': f"{turn('lead', _LEADIN)} {', '.join(bits)}." if bits else turn('flat', _FLAT)})
+        out.append({'headline': head, 'stats': statline(r), 'link': _s(r, 12),
+                    'body': f"{turn('lead', _LEADIN)} {', '.join(bits)}." if bits else ''})
     return out
 
 
@@ -250,7 +247,7 @@ def parse_talk(reply, messages):
         people = it.get('people') if isinstance(it.get('people'), list) else []
         if (head and body and people and all((_norm(str(p)) or str(p)) in said for p in people)
                 and not _NO_PRINT.search(f'{head} {body}') and 'http' not in body):
-            items.append({'headline': head.upper().rstrip('.'), 'body': body})
+            items.append({'headline': head.rstrip('.'), 'body': body})
     q, quote = data.get('quote'), None
     if isinstance(q, dict):
         who, text = str(q.get('who') or ''), str(q.get('text') or '').strip(' "\u201c\u201d')
@@ -259,6 +256,39 @@ def parse_talk(reply, messages):
                 and any(_norm(text) in _norm(line) for line in mine)):
             quote = {'who': plain(who), 'text': _tidy(text, 140)}
     return {'items': items[:4], 'quote': quote} if items or quote else None
+
+
+# ── the post ─────────────────────────────────────────────────────────────────
+
+LIMIT = 3900    # Discord allows 4000 characters of text in one of these messages
+
+
+def layout(stories, also=(), talk=None, chivgami='', esc=lambda s: s):
+    """The post as a list of text blocks, a divider going between each. Real message text, so
+    it's readable in the channel: '#' lines are Discord's heading sizes, '-#' its small print.
+    `esc` escapes markdown in names and headlines."""
+    def small(st):
+        run = f" · [run]({st['link']})" if st.get('link', '').startswith('https://') else ''
+        return f"-# {esc(st['stats'])}{run}"
+    blocks = []
+    if stories:
+        lead = stories[0]
+        blocks.append(f"## {esc(lead['headline'])}\n" + (f"{lead['body']}\n" if lead['body'] else '') + small(lead))
+    if stories[1:]:
+        blocks.append('\n'.join(f"**{esc(st['headline'])}**\n{small(st)}" for st in stories[1:]))
+    if also:
+        blocks.append("**Also in the hundreds**\n" + esc(' · '.join(also)))
+    if talk:
+        items = [f"**{esc(it['headline'])}**\n{esc(it['body'])}" for it in talk.get('items') or []]
+        q = talk.get('quote')
+        if q:
+            items.append(f"> *\u201c{esc(q['text'])}\u201d*\n> -# {esc(q['who'])}")
+        blocks.append("## Around the Lounge\n" + '\n\n'.join(items))
+    if chivgami:
+        blocks.append(f"-# {esc(chivgami)}")
+    while sum(map(len, blocks)) > LIMIT and len(blocks) > 1:
+        blocks.pop()
+    return [b[:LIMIT] for b in blocks]
 
 
 # ── when ─────────────────────────────────────────────────────────────────────

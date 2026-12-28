@@ -2307,31 +2307,42 @@ class PersonalityCog(commands.Cog):
             _d = _community_now()
             date_label = f"{_d:%B} {_d.day}, {_d.year}".upper()
 
-            # In chat a tall picture is shown small, so say what's in it.
-            heads = [x['headline'] for x in stories[:2]] + [x['headline'] for x in (talk or {}).get('items', [])[:1]]
-            caption = "**The Gazette**\n" + "\n".join(f"• {discord.utils.escape_markdown(h)}" for h in heads)
-            # New statlines nobody had posted before, as a short footnote.
+            # New statlines nobody had posted before, as a footnote.
+            chivgami = ''
             try:
                 _cgs = await _db.chivgamis_since(since.replace(tzinfo=None))
                 if _cgs:
-                    _bits = [f"{(c['name'] or '?').strip()} {c['td']}/{c['k']}/{c['d']}" for c in _cgs[:6]]
-                    caption += ("\n📜 **New chivgami lines today:** " + ", ".join(_bits)
-                                + (f" (+{len(_cgs) - 6} more)" if len(_cgs) > 6 else ""))
+                    chivgami = ("New chivgami lines: "
+                                + ", ".join(f"{_gz.plain(c['name'])} {c['td']}/{c['k']}/{c['d']}" for c in _cgs[:6])
+                                + (f" and {len(_cgs) - 6} more" if len(_cgs) > 6 else ""))
             except Exception as _cge:
                 print(f"[GAZETTE] chivgami line error: {_cge}")
 
+            blocks = _gz.layout(stories, _gz.also(rest), talk, chivgami, discord.utils.escape_markdown)
             _quiet = discord.AllowedMentions.none()
             try:
                 from utils import charts as _charts
                 import io as _io2
-                png = await _charts.render_async(_charts.render_gazette, date_label, stories, _gz.also(rest), talk)
-                await ch.send(content=caption[:1990], allowed_mentions=_quiet,
-                              file=discord.File(_io2.BytesIO(png), filename='cigar_gazette.png'))
+                ends = await _charts.render_async(_charts.render_gazette_ends, date_label)
+                files = [discord.File(_io2.BytesIO(png), filename=fn)
+                         for png, fn in zip(ends, ('gazette_top.png', 'gazette_foot.png'))]
+                ui = discord.ui
+                parts = [ui.MediaGallery(discord.MediaGalleryItem('attachment://gazette_top.png',
+                                                                  description=f'The Gazette, {date_label.title()}'))]
+                for n, b in enumerate(blocks):
+                    if n:
+                        parts.append(ui.Separator())
+                    parts.append(ui.TextDisplay(b))
+                parts.append(ui.MediaGallery(discord.MediaGalleryItem('attachment://gazette_foot.png')))
+                view = ui.LayoutView(timeout=None)
+                view.add_item(ui.Container(*parts, accent_colour=0xe2d5b8))
+                await ch.send(view=view, files=files, allowed_mentions=_quiet)
                 print(f"[GAZETTE] posted: {len(stories)} stories, {len(rest)} also, chat={bool(talk)}")
             except Exception as _ge:
-                print(f"[GAZETTE] picture failed, posting text: {_ge}")
-                nerve_log_error('Gazette picture', _ge)
-                await ch.send(caption[:1990], allowed_mentions=_quiet)
+                print(f"[GAZETTE] card failed, posting text: {_ge}")
+                nerve_log_error('Gazette card', _ge)
+                for _part in _chunk_message("# The Gazette\n" + "\n\n".join(blocks)):
+                    await ch.send(_part, allowed_mentions=_quiet, suppress_embeds=True)
         except Exception as e:
             print(f"[GAZETTE] error: {e}")
             nerve_log_error('Gazette', e)
