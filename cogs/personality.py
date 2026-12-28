@@ -2332,7 +2332,10 @@ class PersonalityCog(commands.Cog):
                 for n, b in enumerate(blocks):
                     if n:
                         parts.append(ui.Separator())
-                    parts.append(ui.TextDisplay(b))
+                    for k, para in enumerate(b):
+                        if k:
+                            parts.append(ui.Separator(visible=False))   # a gap, no line
+                        parts.append(ui.TextDisplay(para))
                 parts.append(ui.MediaGallery(discord.MediaGalleryItem('attachment://gazette_foot.png')))
                 view = ui.LayoutView(timeout=None)
                 view.add_item(ui.Container(*parts, accent_colour=0xe2d5b8))
@@ -2341,7 +2344,7 @@ class PersonalityCog(commands.Cog):
             except Exception as _ge:
                 print(f"[GAZETTE] card failed, posting text: {_ge}")
                 nerve_log_error('Gazette card', _ge)
-                for _part in _chunk_message("# The Gazette\n" + "\n\n".join(blocks)):
+                for _part in _chunk_message("# The Gazette\n" + "\n\n".join(para for b in blocks for para in b)):
                     await ch.send(_part, allowed_mentions=_quiet, suppress_embeds=True)
             return True
         except Exception as e:

@@ -179,7 +179,7 @@ TALK_SYSTEM = """You write the "Around the Lounge" column of The Gazette, the da
 You are given one day of messages from the main chat. Report what people actually talked about.
 
 - Pick the topics that got the most talk or reactions. One lead item and up to three shorter ones.
-- Each item needs a short newspaper headline (at most 9 words) and one or two sentences (at most 240 characters).
+- Each item needs a short newspaper headline (at most 9 words, capitals only for the first word and names) and one or two sentences (at most 240 characters).
 - Be specific: who said what, what the argument was, how it ended. Name the people involved exactly as written before their messages.
 - Only what is in the messages. Never invent events, motives or quotes, and leave out anything you aren't sure of. If the day was thin, return fewer items.
 - Tease people for what they said about games, food, films and the like. Leave out health, family, relationships, money, real-life trouble, sexual talk, insults about who somebody is, and real quarrels. If a topic can't be told without those, skip it.
@@ -264,8 +264,8 @@ LIMIT = 3900    # Discord allows 4000 characters of text in one of these message
 
 
 def layout(stories, also=(), talk=None, chivgami='', esc=lambda s: s):
-    """The post as a list of text blocks, a divider going between each. Real message text, so
-    it's readable in the channel: '#' lines are Discord's heading sizes, '-#' its small print.
+    """The post as sections (a divider goes between each), each a list of paragraphs (a gap goes
+    between each). Real message text, so it's readable in the channel: '#' lines are Discord's heading sizes, '-#' its small print.
     `esc` escapes markdown in names and headlines."""
     def small(st):
         run = f" · [run]({st['link']})" if st.get('link', '').startswith('https://') else ''
@@ -273,22 +273,22 @@ def layout(stories, also=(), talk=None, chivgami='', esc=lambda s: s):
     blocks = []
     if stories:
         lead = stories[0]
-        blocks.append(f"## {esc(lead['headline'])}\n" + (f"{lead['body']}\n" if lead['body'] else '') + small(lead))
+        blocks.append([f"## {esc(lead['headline'])}\n" + (f"{lead['body']}\n" if lead['body'] else '') + small(lead)])
     if stories[1:]:
-        blocks.append('\n'.join(f"**{esc(st['headline'])}**\n{small(st)}" for st in stories[1:]))
+        blocks.append([f"**{esc(st['headline'])}**\n{small(st)}" for st in stories[1:]])
     if also:
-        blocks.append("**Also in the hundreds**\n" + esc(' · '.join(also)))
+        blocks.append(["**Also in the hundreds**\n" + esc(' · '.join(also))])
     if talk:
         items = [f"**{esc(it['headline'])}**\n{esc(it['body'])}" for it in talk.get('items') or []]
         q = talk.get('quote')
         if q:
             items.append(f"> *\u201c{esc(q['text'])}\u201d*\n> -# {esc(q['who'])}")
-        blocks.append("## Around the Lounge\n" + '\n\n'.join(items))
+        blocks.append(["## Around the Lounge\n" + items[0]] + items[1:])
     if chivgami:
-        blocks.append(f"-# {esc(chivgami)}")
-    while sum(map(len, blocks)) > LIMIT and len(blocks) > 1:
+        blocks.append([f"-# {esc(chivgami)}"])
+    while sum(len(p) for b in blocks for p in b) > LIMIT and len(blocks) > 1:
         blocks.pop()
-    return [b[:LIMIT] for b in blocks]
+    return blocks
 
 
 # ── when ─────────────────────────────────────────────────────────────────────

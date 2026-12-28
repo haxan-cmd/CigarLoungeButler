@@ -98,9 +98,9 @@ def test_layout_is_readable_text_and_fits():
     st = G.write_up([a, row('B', 120, 50)])
     chat = {'items': [{'headline': 'Film beats duty', 'body': 'He stayed in.'}], 'quote': {'who': 'DC', 'text': 'no'}}
     out = G.layout(st, ['C 140/100'], chat, 'New chivgami lines: X 1/2/3', lambda s: s.replace('_', '\\_'))
-    assert out[0].startswith('## Boe\\_ piles up') and '[run](https://discord.com/channels/1/2/3)' in out[0]
-    assert '[run]' not in out[1] and len(out) == 5 and out[3].startswith('## Around the Lounge')
+    assert out[0][0].startswith('## Boe\\_ piles up') and '[run](https://discord.com/channels/1/2/3)' in out[0][0]
+    assert '[run]' not in out[1][0] and len(out) == 5 and out[3][0].startswith('## Around the Lounge') and len(out[3]) == 2
     big = {'items': [{'headline': 'h' * 90, 'body': 'b' * 300}] * 4, 'quote': None}
     many = G.write_up([row('N' * 32, 150, 101, '100 Kills, Brutal, Flawless')] * 6)
-    assert sum(map(len, G.layout(many, ['x' * 40] * 10, big, 'c' * 900))) <= 3900
-    assert G.layout([], (), chat)[0].startswith('## Around')
+    assert sum(len(p) for b in G.layout(many, ['x' * 40] * 10, big, 'c' * 900) for p in b) <= 3900
+    assert G.layout([], (), chat)[0][0].startswith('## Around')
