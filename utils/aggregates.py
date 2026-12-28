@@ -33,6 +33,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from utils.boards import is_archer_weapon
 from utils.feats import is_pacifist
 
 # submissions column indices
@@ -147,6 +148,13 @@ def _c_weapon_usage(row, identity, param):
     if len(row) <= _S_WEAPON or _excluded(row) or not param:
         return None
     if _s(row[_S_WEAPON]).lower() != _s(param).lower():
+        return None
+    k, d = _sub_id(row, identity)
+    return (k, d, 1)
+
+
+def _c_ranged(row, identity, param):
+    if len(row) <= _S_WEAPON or _excluded(row) or not is_archer_weapon(_s(row[_S_WEAPON])):
         return None
     k, d = _sub_id(row, identity)
     return (k, d, 1)
@@ -317,6 +325,9 @@ SPECS = [
     AggSpec('most_vip',
             ('most vip', 'vip games', 'vip runs', 'most vips', 'most vip games'),
             'submissions', 'Most VIP games', _c_vip, reduce='count', unit=' VIP games'),
+    AggSpec('most_ranged',
+            ('ranged', 'most bow', 'most archer', 'best archer'),
+            'submissions', 'Most ranged weapon runs', _c_ranged, reduce='count', unit=' ranged runs'),
     AggSpec('most_deaths',
             ('most deaths', 'dies the most', 'die the most', 'most times died', 'most total deaths'),
             'submissions', 'Most total deaths', _c_sum(_S_DEATHS), reduce='sum', unit=' deaths'),

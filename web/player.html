@@ -258,9 +258,12 @@ function ring(frac,color){
 function hero(d){
   const c=d.career||{};
   const initials=(d.name||'?').split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
-  const sub=[d.archetype,d.damage_style].filter(Boolean).map(esc).join(' · ');
+  const g=d.ranged;
+  const sub=[d.archetype,d.damage_style,g&&!g.ranged?'Never fired a shot':''].filter(Boolean).map(esc).join(' · ');
   let chips='';
   (d.titles||[]).forEach(t=>{chips+='<span class="chip title">'+emo(t.emoji)+esc(t.label)+'</span>';});
+  if(g&&g.title) chips+='<span class="chip title" title="'+num(g.ranged)+' runs with a ranged weapon">'+esc(g.title)+'</span>';
+  if(g&&g.purist) chips+='<span class="chip tint" style="--c:var(--teal)" title="Share of their runs that use a ranged weapon">Ranged purist '+num(g.purist.share)+'% · '+ordinal(g.purist.rank)+' of '+g.purist.of+'</span>';
   (d.classes||[]).forEach(c=>{chips+='<span class="chip tint" style="--c:var(--lav)" title="'+esc(c.name)+' rank">'+emo(c.emoji)+esc(c.name)+' · '+esc(c.rank)+'</span>';});
   return '<div class="card hero"><div class="avatar"><span>'+esc(initials)+'</span></div><div class="hinfo">'+
     '<h1 class="hname">'+esc(d.name)+'</h1>'+
