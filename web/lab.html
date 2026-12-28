@@ -110,6 +110,7 @@ canvas{display:block;width:100%;border-radius:8px}
 .brow .bnm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .brow .bsc{font-weight:700;flex:none}
 .brow.top .rk{color:var(--gold)}
+.brow.me{background:#e0a84c1f;box-shadow:inset 0 0 0 1px #e0a84c66;border-radius:6px}
 .brow.top .pl{color:var(--gold);font-weight:700}
 .bhead{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;margin-bottom:2px}
 .bsub{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 6px}
@@ -262,7 +263,8 @@ const state={
            agg:['total','games'].indexOf(qp.get('agg'))>=0?qp.get('agg'):'avg',q:'',hl:qp.get('hl')||'',
            vip:['out','in','only'].indexOf(qp.get('vips'))>=0?qp.get('vips'):''},
   weapons:{by:'runs',order:'asc',archer:'hide'},
-  boards:{map:'',weapon:'',feat:''}, vipFilter:{},
+  // board = the one to open, from a link on a profile; hl marks that player's rows.
+  boards:{map:qp.get('board')||'',weapon:qp.get('board')||'',feat:qp.get('board')||''}, vipFilter:{}, hl:qp.get('hl')||'',
   filtersOpen:false,
   filters:{player:qp.get('player')||'',weapon:qp.get('weapon')||'',cls:qp.get('class')||'',
            grip:qp.get('grip')||'',faction:qp.get('faction')||'',map:qp.get('map')||'',side:qp.get('side')||'',vip:qp.get('vip')||'',diff:qp.get('diff')||''}
@@ -367,6 +369,7 @@ function shareUrl(){
   const map={player:'player',weapon:'weapon',cls:'class',grip:'grip',faction:'faction',map:'map',side:'side',vip:'vip',diff:'diff'};
   for(const k in map){ if(state.filters[k]) p.set(map[k],state.filters[k]); }
   if(state.view==='ranking'){const k=state.ranking; p.set('stat',k.stat); if(k.min)p.set('min',k.min); p.set('agg',k.agg); p.set('order',k.order); if(k.vip)p.set('vips',k.vip); if(k.hl)p.set('hl',k.hl);}
+  const bk={maps:'map',weaponboards:'weapon',feats:'feat'}[state.view]; if(bk&&state.boards[bk]) p.set('board',state.boards[bk]);
   return location.origin+location.pathname+'?'+p.toString();
 }
 function buildFilters(){
@@ -1141,7 +1144,8 @@ const FEAT_BOARDS=new Set(['100 Kills','200 Takedowns','Triple','TUFF','Flawless
 function boardKind(n){ return FEAT_BOARDS.has(n)?'feat':(n.indexOf(' - ')>=0?'map':'weapon'); }
 function _brow(i,nm,sc,lk,suffix,vip){
   const _v=vip?raw(' <span style="font-size:9px;font-weight:700;color:#e0b64a;border:1px solid #6a5a2a;border-radius:6px;padding:0 4px;margin-left:5px;vertical-align:middle">VIP</span>'):'';
-  return html`<div class="brow${i===0?' top':''}"><span class="rk">${i+1}.</span><span class="bnm">${raw(plink(nm))}${_v}</span><span class="bsc">${sc}${suffix||''}</span>${lk?html` <a href="${lk}" target="_blank" rel="noopener" title="Open the submission" style="color:var(--blue);flex:none">↗</a>`:''}</div>`;
+  const me=state.hl&&(PROFILES[String(nm||'').trim().toLowerCase()]||nm||'').toLowerCase()===state.hl.toLowerCase();
+  return html`<div class="brow${i===0?' top':''}${me?' me':''}"><span class="rk">${i+1}.</span><span class="bnm">${raw(plink(nm))}${_v}</span><span class="bsc">${sc}${suffix||''}</span>${lk?html` <a href="${lk}" target="_blank" rel="noopener" title="Open the submission" style="color:var(--blue);flex:none">↗</a>`:''}</div>`;
 }
 // Weapon boards leave VIP out unless asked; map and feat boards include it.
 function _vipMode(kind){return state.vipFilter[kind]||(kind==='weapon'?'novip':'all');}
@@ -1196,7 +1200,11 @@ function renderBoardCategory(kind){
     e.textContent=S.err?'Could not load the '+set+' boards. Try again in a moment.'
       :(BSETS.length&&set==='Current'?'Fresh boards. The first run in takes #1.':'No records loaded yet.');
     view.appendChild(e); return; }
-  if(!state.boards[kind] || (BOARDS[state.boards[kind]]||{}).kind!==kind) state.boards[kind]=names[0];
+  let missing='';
+  if((BOARDS[state.boards[kind]]||{}).kind!==kind){
+    if(state.view===qp.get('view')&&state.boards[kind]===qp.get('board')) missing=state.boards[kind]||'';
+    state.boards[kind]=names[0];
+  }
   const ctrl=top;
   const f=document.createElement('div'); f.className='f'; f.innerHTML='<label>'+esc(TITLE[kind]||'Board')+'</label>';
   const sel=document.createElement('select'); sel.style.minWidth='240px';
@@ -1210,6 +1218,8 @@ function renderBoardCategory(kind){
   vsel.addEventListener('change',function(){state.vipFilter[kind]=vsel.value;renderBoardCategory(kind);});
   fv.appendChild(vsel); ctrl.appendChild(fv);
   view.appendChild(ctrl);
+  if(missing){ const n=document.createElement('div'); n.style.cssText='color:var(--mut);font-size:12.5px;margin:0 0 10px';
+    n.textContent='Nobody is on the '+missing+' board yet.'; view.appendChild(n); }
   if(S.saved){ const n=document.createElement('div'); n.style.cssText='color:var(--mut);font-size:12.5px;margin:0 0 10px';
     n.textContent=set+' boards, saved '+S.saved+'.'; view.appendChild(n); }
   const name=state.boards[kind], B=BOARDS[name]||{};

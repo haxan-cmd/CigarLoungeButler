@@ -90,6 +90,11 @@ a.pb:hover{border-color:var(--c)}
 /* mastery */
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
 .wp{display:flex;align-items:center;gap:10px;border-radius:10px;padding:8px 10px}
+a.wp,a.fb{color:var(--ink);text-decoration:none;transition:border-color .15s}
+a.wp:hover,a.wp:focus-visible{border-color:var(--gold)!important}
+a.fb:hover,a.fb:focus-visible{border-color:var(--c)}
+a.tb{color:inherit;text-decoration:none}
+a.tb:hover,a.tb:focus-visible{color:var(--gold)}
 .wp .wn{font-size:13px;font-weight:600}
 .wp .ws{font-size:11px;color:var(--mut)}
 .wp.vir .ws,.wp.mas .ws{color:var(--gold)}
@@ -227,6 +232,7 @@ a.cg:hover{border-color:var(--c)}
 const root=document.getElementById('root');
 const seg=location.pathname.split('/').filter(Boolean);
 const NAME=decodeURIComponent(seg[seg.length-1]||'');
+let PLAYER=NAME;   // their registry name, once loaded
 
 // One colour per kind of stat, reused across the strip, bests and feats so a colour
 // always means the same thing on the page.
@@ -234,7 +240,7 @@ const C={td:'var(--gold)',kills:'var(--coral)',kd:'var(--teal)',ks:'var(--blue)'
 const FEAT_C={'200 Takedowns':C.td,'100 Kills':C.kills,'200 TD / 100 Kills':C.kills,'Triple':C.wl,'Triple + Predator':C.wl,
   'Flawless':C.ks,'Hybrid':C.kd,'Pacifist':C.kd,'Predator':C.leth,'TUFF':C.td,'Peasant Extractions':C.kd,
   'Hundred-Handed':C.wl,'The Hundred-Handed':C.wl};
-const FEAT_BOARDS=new Set(['100 Kills','200 Takedowns','Triple','TUFF','Flawless','Mallet','Knife','Healing Horn','Healing Banner','Pacifist','Hybrid','Score']);
+const FEAT_BOARDS=new Set(['100 Kills','200 Takedowns','Triple','TUFF','Flawless','Mallet','Knife','Healing Horn','Healing Banner','Pacifist','Hybrid','Score','Kill Gap']);
 const KIND_C={weapon:'var(--coral)',map:'var(--teal)',feat:'var(--lav)'};
 function boardKind(n){return FEAT_BOARDS.has(n)?'feat':(n.indexOf(' - ')>=0?'map':'weapon');}
 
@@ -332,8 +338,8 @@ function mastery(d){
       color=frac>=.75?'#e0a84c':frac>=.4?'#4fb3a1':'#5b8dd9';tc='var(--grid)';
     }
     const st=cls?' tint" style="--c:'+tc:'" style="background:var(--panel2);border:1px solid var(--grid)';
-    return '<div class="wp '+cls+st+'">'+ring(frac,color)+
-      '<div style="min-width:0"><div class="wn">'+emo(w.emoji)+' '+esc(w.weapon)+'</div><div class="ws">'+label+'</div></div></div>';
+    return '<a href="'+esc(boardUrl(w.weapon))+'" title="Open the '+esc(w.weapon)+' board" class="wp '+cls+st+'">'+ring(frac,color)+
+      '<div style="min-width:0"><div class="wn">'+emo(w.emoji)+' '+esc(w.weapon)+'</div><div class="ws">'+label+'</div></div></a>';
   };
   const LIM=12;
   let h='<div class="card"><div class="sechead" style="--c:var(--gold)">Weapon mastery <small>'+done+' mastered · '+ws.length+' weapons</small></div><div class="mgrid" id="mg">';
@@ -350,9 +356,10 @@ function feats(d){
   if(!fs.length&&!ops.length&&!hh.done) return '';
   let h='<div class="card"><div class="sechead" style="--c:var(--lav)">Feats of legend</div><div class="fgrid">';
   fs.forEach(f=>{
-    const isHH=f.kind==='hhanded',col=FEAT_C[f.label]||C.wl;
-    h+='<div class="fb tint" style="--c:'+col+'"><div class="fe">'+emo(f.emoji,'lg')+'</div>'+
-      (isHH?'<div class="fc">Complete</div>':'<div class="fc">×'+num(f.count)+'</div>')+'<div class="fl">'+esc(f.label)+'</div></div>';
+    const isHH=f.kind==='hhanded',col=FEAT_C[f.label]||C.wl,known=f.label in FEAT_PAGE||FEAT_BOARDS.has(f.label);
+    const u=!isHH&&known?boardUrl(f.label):'',tag=u?'a':'div';
+    h+='<'+tag+(u?' href="'+esc(u)+'" title="Open the board"':'')+' class="fb tint" style="--c:'+col+'"><div class="fe">'+emo(f.emoji,'lg')+'</div>'+
+      (isHH?'<div class="fc">Complete</div>':'<div class="fc">×'+num(f.count)+'</div>')+'<div class="fl">'+esc(f.label)+'</div></'+tag+'>';
   });
   ops.forEach(o=>{
     const u=safeUrl(o.link);
@@ -372,9 +379,9 @@ function boards(d){
   if(!ps.length) return '';
   const firsts=ps.filter(p=>p.place===1).length;
   const chip=p=>{
-    const u=safeUrl(p.url),cls='bchip'+(p.place<=3?' p'+p.place:''),tag=u?'a':'span';
+    const own=boardUrl(p.board),u=own||safeUrl(p.url),cls='bchip'+(p.place<=3?' p'+p.place:''),tag=u?'a':'span';
     const lead=p.place===1&&p.lead?' title="Leads #2 by '+p.lead+'"':'';
-    return '<'+tag+' class="'+cls+'" style="--k:'+KIND_C[boardKind(p.board)]+'"'+(u?' href="'+esc(u)+'" target="_blank" rel="noopener"':'')+lead+
+    return '<'+tag+' class="'+cls+'" style="--k:'+KIND_C[boardKind(p.board)]+'"'+(u?' href="'+esc(u)+'"'+(own?'':' target="_blank" rel="noopener"'):'')+lead+
       '><i></i><b>#'+p.place+'</b>'+esc(p.board)+'</'+tag+'>';
   };
   const LIM=24;
@@ -396,6 +403,20 @@ const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','De
 function shortDate(ts){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(ts||'');return m?MON[+m[2]-1]+' '+(+m[3]):'';}
 function longDate(ts){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(ts||'');return m?MON[+m[2]-1]+' '+(+m[3])+', '+m[1]:'';}
 function plink(n){return n?'<a class="pname" href="/player/'+encodeURIComponent(n)+'">'+esc(n)+'</a>':'';}
+// The Stats Lab page for a board, with this player's row marked. '' if the site has no such
+// board: Triple is only on Discord, and Predator, Special Ops and the peasant runs have none.
+const FEAT_PAGE={'200 TD / 100 Kills':'100 Kills','Hundred-Handed':'','Triple':'','Other':'','Multiple Weapons':''};
+function boardUrl(name){
+  let view='weaponboards',b=String(name||'');
+  if(b in FEAT_PAGE) b=FEAT_PAGE[b];
+  if(!b) return '';
+  if(FEAT_BOARDS.has(b)) view='feats';
+  else if(b.indexOf(' - ')>=0){view='maps';b=b.split(' - ')[0];}
+  else b=b.replace(/ Kills$/,'');
+  return '/lab?view='+view+'&board='+encodeURIComponent(b)+'&hl='+encodeURIComponent(PLAYER);
+}
+const mapUrl=m=>boardUrl(m+' - ');
+function toBoard(name,url){return !url?esc(name):'<a class="tb" href="'+esc(url)+'" title="Open the '+esc(name)+' board">'+esc(name)+'</a>';}
 function linkOpen(u){u=safeUrl(u);return u?' href="'+esc(u)+'" target="_blank" rel="noopener"':'';}
 function pair(a,b){
   if(a&&b) return '<div class="two">'+a+b+'</div>';
@@ -503,7 +524,7 @@ function arsenal(d){
   wu.forEach(w=>{
     const v=w.vs_lounge,vs=v==null?'<span class="an" title="Not enough runs to compare yet">–</span>'
       :'<span class="an" style="color:'+(v>0?'var(--teal)':v<0?'var(--coral)':'var(--mut)')+'">'+(v>0?'+':v<0?'−':'')+num(Math.abs(v),1)+'</span>';
-    h+='<div class="arow"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(w.weapon)+'</span>'+
+    h+='<div class="arow"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+toBoard(w.weapon,boardUrl(w.weapon))+'</span>'+
       '<span style="display:flex;align-items:center;gap:8px"><span class="ab" style="flex:1"><span style="width:'+(w.runs/max*100).toFixed(1)+'%"></span></span><span style="font-size:11.5px;color:var(--mut);min-width:24px">'+num(w.runs)+'</span></span>'+
       '<span class="an" style="color:var(--ink)">'+num(w.avg_td,1)+'</span>'+vs+'<span class="an best">'+num(w.best_td)+'</span></div>';
   });
@@ -546,7 +567,7 @@ function mapUsage(d){
   const table=(rows,k,hide)=>{
     const max=Math.max(1,...rows.map(r=>r.runs));
     return '<div class="ars" data-mu="'+k+'"'+(hide?' hidden':'')+'><div class="mrow hd"><span>Map</span><span>Runs</span><span class="av">TD</span><span class="av">Kills</span></div>'+
-      rows.map(r=>'<div class="mrow" style="--c:'+(r.faction?FAC_C[r.faction]||'var(--teal)':'var(--teal)')+'"><span class="nm" title="'+esc(r.map)+'">'+esc(r.map)+
+      rows.map(r=>'<div class="mrow" style="--c:'+(r.faction?FAC_C[r.faction]||'var(--teal)':'var(--teal)')+'"><span class="nm" title="'+esc(r.map)+'">'+toBoard(r.map,mapUrl(r.map))+
         (r.faction?'<small>'+esc(r.faction)+(r.side?' · '+(r.side==='Attack'?'attack':'defence'):'')+'</small>':'')+'</span>'+
         '<span class="rb"><span><i style="width:'+(r.runs/max*100).toFixed(1)+'%"></i></span><b>'+num(r.runs)+'</b></span>'+
         '<span class="av">'+num(r.avg_td,1)+vs(r.vs_td)+'</span><span class="av">'+num(r.avg_kills,1)+vs(r.vs_kills)+'</span></div>').join('')+'</div>';
@@ -573,7 +594,7 @@ function maps(d){
   const best=(v,lk,l)=>'<span>'+l+' '+(safeUrl(lk)?'<a'+linkOpen(lk)+' title="Open the game">'+num(v)+'</a>':'<b>'+num(v)+'</b>')+'</span>';
   const line=m=>'<div class="mr" style="--c:'+(FAC_C[m.faction]||'var(--teal)')+'"><small>'+esc(m.faction)+'</small>'+
     best(m.best_td,m.best_td_link,'TD')+best(m.best_kills,m.best_kills_link,'Kills')+'<span>'+num(m.runs)+(m.runs===1?' run':' runs')+'</span></div>';
-  const tile=t=>'<div class="mp tint" style="--c:var(--teal)"><div class="mn">'+esc(t.map)+'</div>'+
+  const tile=t=>'<div class="mp tint" style="--c:var(--teal)"><div class="mn">'+toBoard(t.map,mapUrl(t.map))+'</div>'+
     t.f.sort((a,b)=>b.best_td-a.best_td).map(line).join('')+'</div>';
   return '<div class="card"><div class="sechead" style="--c:var(--teal)">Map records <small>personal bests per map and faction</small></div><div class="maps">'+ms.map(tile).join('')+'</div></div>';
 }
@@ -596,7 +617,8 @@ function peasant(d){
 }
 
 function render(d){
-  document.title=(d.name||NAME)+' — Cigar Lounge';
+  PLAYER=d.name||NAME;
+  document.title=PLAYER+' — Cigar Lounge';
   root.innerHTML=hero(d)+strip(d)+
     pair(form(d),rivalsShell())+
     pair(bests(d),legendary(d))+
