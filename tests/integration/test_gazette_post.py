@@ -78,4 +78,18 @@ def test_posts_once_and_survives_a_broken_summary(monkeypatch):
         assert len(sent) == 1                       # already out today
         await cog._run_run_of_the_day(force=True)   # the AI answers nonsense: still a page
         assert len(sent) == 2 and 'Maul on trial' not in sent[1][0]
+        said = []
+
+        async def note(text, **_k):
+            said.append(text)
+
+        async def defer(**_k):
+            pass
+        monkeypatch.setattr('utils.helpers.is_mod', lambda _i: True)
+        it = NS(response=NS(defer=defer), followup=NS(send=note))
+        before = list(posts)
+        await per.PersonalityCog.gazette_now.callback(cog, it)
+        assert said[-1] == 'Gazette posted in the nerve centre.' and posts == before
+        await per.PersonalityCog.gazette_now.callback(cog, it, 'main')
+        assert said[-1] == 'Gazette posted in main.' and posts != before and len(sent) == 4
     asyncio.run(go())

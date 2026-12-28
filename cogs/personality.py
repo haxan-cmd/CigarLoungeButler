@@ -2287,7 +2287,7 @@ class PersonalityCog(commands.Cog):
     async def _run_run_of_the_day(self, force=False, since=None):
         """Post the Gazette: the best runs and the main chat talk since the last one (24h if
         unknown). What goes on the page is decided in utils/gazette.py. force=True is
-        /gazette_now: a preview in the nerve centre."""
+        a preview in the nerve centre. Returns True if it was posted."""
         from utils import gazette as _gz
         from cogs.bounty import _community_now
         try:
@@ -2343,6 +2343,7 @@ class PersonalityCog(commands.Cog):
                 nerve_log_error('Gazette card', _ge)
                 for _part in _chunk_message("# The Gazette\n" + "\n\n".join(blocks)):
                     await ch.send(_part, allowed_mentions=_quiet, suppress_embeds=True)
+            return True
         except Exception as e:
             print(f"[GAZETTE] error: {e}")
             nerve_log_error('Gazette', e)
@@ -2385,20 +2386,28 @@ class PersonalityCog(commands.Cog):
         if not self.run_of_the_day.is_running():
             self.run_of_the_day.restart()
 
-    @app_commands.command(name="gazette_now", description="Preview today's Gazette in the nerve centre (mod only).")
-    async def gazette_now(self, interaction: discord.Interaction):
+    @app_commands.command(name="gazette_now", description="Post the last 24 hours' Gazette: a preview in the nerve centre, or for real in main (mod only).")
+    @app_commands.describe(where="Where to post it. Left empty, it's a preview in the nerve centre.")
+    @app_commands.choices(where=[app_commands.Choice(name="Nerve centre (preview)", value="preview"),
+                                 app_commands.Choice(name="Main chat", value="main")])
+    async def gazette_now(self, interaction: discord.Interaction, where: str = "preview"):
         from utils.helpers import is_mod
         if not is_mod(interaction):
             await interaction.response.send_message("That's not for you.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
         try:
-            await self._run_run_of_the_day(force=True)
-            await interaction.followup.send("Gazette preview posted to the nerve centre, unless nothing happened in the last 24h.", ephemeral=True)
+            main = where == "main"
+            posted = await self._run_run_of_the_day(force=not main)
+            if posted and main:
+                # The evening issue carries on from here.
+                await _db.upsert_index_post('job:gazette', str(int(time.time())), '')
+            await interaction.followup.send(
+                f"Gazette posted in {'main' if main else 'the nerve centre'}." if posted
+                else "Nothing was posted: either nothing happened in the last 24 hours, or it failed (see the nerve centre).",
+                ephemeral=True)
         except Exception as e:
             await interaction.followup.send(f"Gazette failed: {e}", ephemeral=True)
-
-
 
     @app_commands.command(name="aliases", description="Who has the most in-game names (the witness-protection board).")
     async def aliases(self, interaction: discord.Interaction):
