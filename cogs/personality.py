@@ -2257,192 +2257,112 @@ class PersonalityCog(commands.Cog):
         if not self.traffic_digest.is_running():
             self.traffic_digest.restart()
 
-    async def _run_run_of_the_day(self, force=False):
-        """Post the standout runs from the last 24h to main as a Gazette, once a day.
-        force=True (the /gazette_now mod command) skips the once-a-day dedup for testing.
-        'Standout' is a
-        COMPOSITE (weights below are meant to be tuned): takedowns + kills + score, plus the
-        team-carry rate (Kill Share), the TUFF hard-carry margin, and bonuses for feats
-        (Triple/Flawless/100 Kills/200 TD/Predator) and hard lobbies (Uphill/Outmatched/
-        Brutal). Resubmit/Unlisted excluded. History-scan dedup so a redeploy can't double-
-        post; silent no-op on a quiet day."""
+    async def _gazette_talk(self, guild, since):
+        """The day's main chat summed up for the Gazette (gazette.parse_talk), or None on a
+        quiet day or if the AI is down. The page goes out either way."""
+        from utils import gazette as _gz
+        try:
+            ch = guild.get_channel(MAIN_CHANNEL_ID) or await guild.fetch_channel(MAIN_CHANNEL_ID)
+            msgs = []
+            async for m in ch.history(limit=2500, after=since, oldest_first=False):
+                if m.author.bot or not (m.content or '').strip():
+                    continue
+                msgs.append((m.created_at.strftime('%H:%M'), m.author.display_name, m.clean_content,
+                             sum(x.count for x in m.reactions)))
+            msgs.reverse()
+            if len(msgs) < 15 or len({m[1] for m in msgs}) < 3:
+                return None
+            reply = await _butler_complete(
+                _gz.TALK_SYSTEM, "The day's messages:\n\n" + _gz.transcript(msgs), 4000,
+                reasoning_effort='low', purpose='gazette')
+            talk = _gz.parse_talk(reply, msgs)
+            print(f"[GAZETTE] chat: {len(msgs)} messages -> "
+                  f"{len(talk['items']) if talk else 0} item(s), quote={bool(talk and talk['quote'])}")
+            return talk
+        except Exception as e:
+            print(f"[GAZETTE] chat summary error: {e}")
+            nerve_log_error('Gazette chat summary', e)
+            return None
+
+    async def _run_run_of_the_day(self, force=False, since=None):
+        """Post the Gazette: the best runs and the main chat talk since the last one (24h if
+        unknown). What goes on the page is decided in utils/gazette.py. force=True is
+        /gazette_now: a preview in the nerve centre."""
+        from utils import gazette as _gz
+        from cogs.bounty import _community_now
         try:
             guild = self.bot.get_guild(GUILD_ID)
             if not guild:
                 return
-            # Manual test (/gazette_now, force) posts to the mod nerve-centre so drafts
-            # aren't seen by the community; the real daily post goes to main.
             _target = NERVE_CENTER_CHANNEL_ID if force else MAIN_CHANNEL_ID
             ch = guild.get_channel(_target) or await guild.fetch_channel(_target)
-            if not ch:
-                return
-            # Dedup: bail if a Gazette already went out in the last ~20h (skipped on force).
-            if not force:
-                try:
-                    bot_id = guild.me.id
-                    async for _m in ch.history(limit=40):
-                        if _m.author.id == bot_id and any('gazette' in (a.filename or '').lower() for a in _m.attachments):
-                            if (datetime.now(timezone.utc) - _m.created_at).total_seconds() < 20 * 3600:
-                                return
-                            break
-                except Exception as _de:
-                    print(f"[ROTD] dedup error: {_de}")
+            now = datetime.now(timezone.utc)
+            since = max(since or now - timedelta(hours=24), now - timedelta(hours=48))
+            rows = await _db.get_recent_submissions(int((now - since).total_seconds() // 60) + 1)
+            top, rest = _gz.pick(rows)
+            talk = await self._gazette_talk(guild, since)
+            if not top and not talk:
+                return  # nothing happened
+            stories = _gz.write_up(top)
+            _d = _community_now()
+            date_label = f"{_d:%B} {_d.day}, {_d.year}".upper()
 
-            def _i(row, idx):
-                try:
-                    return int(str(row[idx]).replace(',', '').strip()) if len(row) > idx and row[idx] not in (None, '', 'None') else 0
-                except (ValueError, TypeError):
-                    return 0
-            def _f(row, idx):
-                try:
-                    return float(row[idx]) if len(row) > idx and row[idx] not in (None, '', 'None') else 0.0
-                except (ValueError, TypeError):
-                    return 0.0
-            _FEATW = {'Triple': 55, 'Flawless': 35, '200 Takedowns': 40, '100 Kills': 30,
-                      'Predator': 25, 'High Score': 12, 'Score': 8,
-                      'Brutal': 30, 'Outmatched': 20, 'Uphill': 8}
-            def _score(row):
-                td, kills, score = _i(row, 7), _i(row, 8), _i(row, 24)
-                sptd = _i(row, 22)
-                feats = str(row[11]) if len(row) > 11 and row[11] else ''
-                s = td * 1.0 + kills * 0.6 + score / 1500.0 + _f(row, 20) * 1.5  # col 20 = kill share %
-                if sptd and kills > sptd:
-                    s += (kills - sptd) * 3.0  # TUFF hard-carry margin
-                for f, w in _FEATW.items():
-                    if f in feats:
-                        s += w
-                return s
-
-            # --- Newspaper story builders (grounded: only real stats/feats). Phrasing pools
-            # rotate PER CATEGORY so two same-kind runs never print the same headline/body. ---
-            _HL = {
-                'triple':   ["{nm} lands a triple on {mp}", "{nm}'s triple tears through {mp}",
-                             "Three at once: {nm} rampages across {mp}"],
-                'td200':    ["{nm} storms {mp} with {td} takedowns", "{nm} carves {td} takedowns out of {mp}",
-                             "{td} to the sword as {nm} runs riot on {mp}", "{nm} lays {td} low on {mp}"],
-                'kills':    ["{nm} piles up {kills} kills with the {wpn}", "{kills} kills: {nm}'s {wpn} works overtime",
-                             "{nm} racks {kills} kills on {mp}"],
-                'flawless': ["{nm} clears {mp} without a scratch", "Not a scratch: {nm} survives {mp}",
-                             "{nm} walks out of {mp} untouched"],
-                'tuff':     ["{nm} out-carries the lobby on the {wpn}", "{nm} drags the team through {mp}",
-                             "{nm}, a one-citizen army on {mp}", "{nm} hauls the lobby along with the {wpn}"],
-                'hard':     ["{nm} holds the line on {mp} against the odds", "Outnumbered, {nm} holds {mp}",
-                             "{nm} defies an ugly lobby on {mp}"],
-                'plain':    ["{nm} posts {td} takedowns on {mp}", "{nm} logs {td} on {mp}",
-                             "{nm} turns in {td} takedowns on {mp}", "A tidy {td} for {nm} on {mp}"],
-            }
-            _FLAT = ["A clean, decisive showing.", "Efficient work, little to embellish.",
-                     "No feats to report, only competence.", "Quietly effective.",
-                     "The numbers speak; the Butler will not."]
-            _LEADIN = ["Featuring", "Complete with", "Notable for", "The ledger:", "On the night,"]
-
-            def _cat(row):
-                td, kills = _i(row, 7), _i(row, 8)
-                ft = str(row[11]) if len(row) > 11 and row[11] else ''
-                if 'Triple' in ft: return 'triple'
-                if '200 Takedowns' in ft or td >= 200: return 'td200'
-                if '100 Kills' in ft or kills >= 100: return 'kills'
-                if 'Flawless' in ft: return 'flawless'
-                if _i(row, 22) and kills > _i(row, 22): return 'tuff'
-                if 'Brutal' in ft or 'Outmatched' in ft: return 'hard'
-                return 'plain'
-
-            _used = {}
-            def _headline(row):
-                c = _cat(row); pool = _HL[c]
-                t = pool[_used.get(c, 0) % len(pool)]; _used[c] = _used.get(c, 0) + 1
-                return t.format(nm=(row[1] or '').strip() or 'A citizen',
-                                wpn=(row[3] or '').strip() or 'a weapon',
-                                mp=(row[5] or '').strip() or 'the field',
-                                td=_i(row, 7), kills=_i(row, 8)).upper()
-
-            def _statline(row):
-                td, kills, deaths = _i(row, 7), _i(row, 8), _i(row, 9)
-                wpn = (row[3] or '').strip(); mp = (row[5] or '').strip(); fac = (row[6] or '').strip()
-                where = (mp + ('/' + fac if fac else '')) if mp else ''
-                tail = ("  —  " + " · ".join([p for p in (wpn, where) if p])) if (wpn or where) else ""
-                return f"{td} TD · {kills} K · {deaths} D" + tail
-
-            _bn = {'flat': 0, 'lead': 0}
-            def _body(row):
-                ft = str(row[11]) if len(row) > 11 and row[11] else ''
-                bits = []
-                for f, txt in (('Triple', 'a triple'), ('Flawless', 'not a single death'),
-                               ('200 Takedowns', 'past 200 takedowns'), ('100 Kills', 'a hundred kills'),
-                               ('Brutal', 'a brutally uphill lobby'), ('Outmatched', 'an outmatched lobby')):
-                    if f in ft: bits.append(txt)
-                if _i(row, 22) and _i(row, 8) > _i(row, 22): bits.append(f"a +{_i(row, 8) - _i(row, 22)} TUFF carry")
-                ks = _f(row, 20)
-                if ks >= 15: bits.append(f"{ks:.0f}% kill share")
-                if not bits:
-                    v = _FLAT[_bn['flat'] % len(_FLAT)]; _bn['flat'] += 1
-                    return v
-                lead = _LEADIN[_bn['lead'] % len(_LEADIN)]; _bn['lead'] += 1
-                return lead + " " + ", ".join(bits) + "."
-
-            rows = await _db.get_recent_submissions(24 * 60)
-            scored = []
-            for r in rows:
-                ft = str(r[11]) if len(r) > 11 and r[11] else ''
-                if 'Unlisted' in ft or 'Resubmit' in ft:
-                    continue
-                scored.append((_score(r), r))
-            if not scored:
-                return  # quiet day, nothing to crown
-            scored.sort(key=lambda t: -t[0])
-            top, _seen = [], set()   # one run per player, so the page isn't the same name twice
-            for _s, r in scored:
-                _pk = (r[2] or '').strip() or ('name:' + (r[1] or '').strip().lower())
-                if _pk in _seen:
-                    continue
-                _seen.add(_pk); top.append(r)
-                if len(top) >= 5:
-                    break
-            stories = [{'headline': _headline(r), 'stats': _statline(r), 'body': _body(r)} for r in top]
-
-            _d = datetime.now(timezone.utc)
-            date_label = (_d.strftime('%B ') + str(_d.day) + _d.strftime(', %Y')).upper()
-
-            # CHIVGAMI ticker: brand-new statlines minted in the last 24h, as a short caption
-            # under the paper. Capped and summarised so it stays a footnote, never a wall.
-            _cg_caption = None
+            # In chat a tall picture is shown small, so say what's in it.
+            heads = [x['headline'] for x in stories[:2]] + [x['headline'] for x in (talk or {}).get('items', [])[:1]]
+            caption = "**The Gazette**\n" + "\n".join(f"• {discord.utils.escape_markdown(h)}" for h in heads)
+            # New statlines nobody had posted before, as a short footnote.
             try:
-                _cutoff = _d.replace(tzinfo=None) - timedelta(hours=24)
-                _cgs = await _db.chivgamis_since(_cutoff)
+                _cgs = await _db.chivgamis_since(since.replace(tzinfo=None))
                 if _cgs:
-                    _show = _cgs[:6]
-                    _bits = [f"{(c['name'] or '?').strip()} {c['td']}/{c['k']}/{c['d']}" for c in _show]
-                    _more = len(_cgs) - len(_show)
-                    _cg_caption = ("📜 **New chivgami lines today:** " + ", ".join(_bits)
-                                   + (f" (+{_more} more)" if _more > 0 else ""))
+                    _bits = [f"{(c['name'] or '?').strip()} {c['td']}/{c['k']}/{c['d']}" for c in _cgs[:6]]
+                    caption += ("\n📜 **New chivgami lines today:** " + ", ".join(_bits)
+                                + (f" (+{len(_cgs) - 6} more)" if len(_cgs) > 6 else ""))
             except Exception as _cge:
-                print(f"[ROTD] chivgami ticker error: {_cge}")
+                print(f"[GAZETTE] chivgami line error: {_cge}")
 
-            import io as _io2
+            _quiet = discord.AllowedMentions.none()
             try:
                 from utils import charts as _charts
-                png = await _charts.render_async(_charts.render_gazette, date_label, stories)
-                await ch.send(content=_cg_caption, file=discord.File(_io2.BytesIO(png), filename='cigar_gazette.png'))
-                print(f"[ROTD] gazette posted: {len(stories)} stories, lead={(top[0][1] or '').strip()!r}")
+                import io as _io2
+                png = await _charts.render_async(_charts.render_gazette, date_label, stories, _gz.also(rest), talk)
+                await ch.send(content=caption[:1990], allowed_mentions=_quiet,
+                              file=discord.File(_io2.BytesIO(png), filename='cigar_gazette.png'))
+                print(f"[GAZETTE] posted: {len(stories)} stories, {len(rest)} also, chat={bool(talk)}")
             except Exception as _ge:
-                # Render failed — fall back to a plain text lead so the day still gets a shout.
-                print(f"[ROTD] gazette render failed, text fallback: {_ge}")
-                _lead = top[0]
-                _lk = (_lead[12] or '').strip() if len(_lead) > 12 else ''
-                await ch.send("\U0001f4f0 **The Cigar Gazette** — run of the day\n**"
-                              + (_lead[1] or '?').strip() + "** — " + _statline(_lead)
-                              + (f"\n{_lk}" if _lk else ""))
+                print(f"[GAZETTE] picture failed, posting text: {_ge}")
+                nerve_log_error('Gazette picture', _ge)
+                await ch.send(caption[:1990], allowed_mentions=_quiet)
         except Exception as e:
-            print(f"[ROTD] error: {e}")
+            print(f"[GAZETTE] error: {e}")
+            nerve_log_error('Gazette', e)
 
-    @tasks.loop(hours=24)
+    @tasks.loop(minutes=5)
     async def run_of_the_day(self):
-        # tasks.loop fires immediately on start; skip that first tick so a deploy doesn't
-        # dump a Gazette into main. First real post = next 24h cycle or a manual /gazette_now.
-        if not getattr(self, '_rotd_started', False):
-            self._rotd_started = True
+        """The Gazette goes out at 8:30 PM community time. The last issue's time is kept in the
+        database, so updating the bot neither skips a day nor posts twice."""
+        from utils import gazette as _gz
+        from utils.helpers import is_shutting_down
+        from cogs.bounty import _community_now
+        if is_shutting_down():
             return
-        await self._run_run_of_the_day()
+        now = _community_now()
+        stamp = next((r[1] for r in await _db.get_all_index_posts() if r[0] == 'job:gazette'), '')
+        last = datetime.fromtimestamp(float(stamp), timezone.utc) if stamp else None
+        if last is None:
+            # First run with a stored time: find the last issue in the channel.
+            guild = self.bot.get_guild(GUILD_ID)
+            ch = guild and (guild.get_channel(MAIN_CHANNEL_ID) or await guild.fetch_channel(MAIN_CHANNEL_ID))
+            if not ch:
+                return
+            async for m in ch.history(limit=1500, after=datetime.now(timezone.utc) - timedelta(hours=48), oldest_first=False):
+                if m.author.id == guild.me.id and any('gazette' in (a.filename or '').lower() for a in m.attachments):
+                    last = m.created_at
+                    await _db.upsert_index_post('job:gazette', str(int(last.timestamp())), '')
+                    break
+        if not _gz.due(now, last.astimezone(now.tzinfo) if last else None):
+            return
+        await _db.upsert_index_post('job:gazette', str(int(time.time())), '')
+        await self._run_run_of_the_day(since=last)
 
     @run_of_the_day.before_loop
     async def before_run_of_the_day(self):
@@ -2450,11 +2370,11 @@ class PersonalityCog(commands.Cog):
 
     @run_of_the_day.error
     async def run_of_the_day_error(self, error):
-        print(f"[ROTD] task crashed: {error}")
+        print(f"[GAZETTE] task crashed: {error}")
         if not self.run_of_the_day.is_running():
             self.run_of_the_day.restart()
 
-    @app_commands.command(name="gazette_now", description="Post the Run-of-the-Day Gazette now, ignoring the daily dedup (mod only).")
+    @app_commands.command(name="gazette_now", description="Preview today's Gazette in the nerve centre (mod only).")
     async def gazette_now(self, interaction: discord.Interaction):
         from utils.helpers import is_mod
         if not is_mod(interaction):
@@ -2463,7 +2383,7 @@ class PersonalityCog(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         try:
             await self._run_run_of_the_day(force=True)
-            await interaction.followup.send("Gazette posted to the nerve centre for preview (if any runs landed in the last 24h).", ephemeral=True)
+            await interaction.followup.send("Gazette preview posted to the nerve centre, unless nothing happened in the last 24h.", ephemeral=True)
         except Exception as e:
             await interaction.followup.send(f"Gazette failed: {e}", ephemeral=True)
 
