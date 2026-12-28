@@ -304,70 +304,168 @@ def render_breakdown(*, title, subtitle, pairs, value_label, footer,
     return buf.getvalue()
 
 
-def render_gazette_ends(date_label):
-    """(top, foot) PNGs for the Gazette post: the scroll's title end and its rolled bottom.
-    Discord shows a picture at most 350px tall but up to 550px wide, so these are wide and the
-    news between them is ordinary message text."""
+def render_gazette(date_label, stories, also=(), talk=None):
+    """The Gazette as one or two landscape PNGs: scores, then main chat. Discord shows a
+    picture at most 550 x 350, shrinking anything taller, so each page is drawn at three times
+    that and its text is sized to read without opening it. Type shrinks a little if a busy day
+    wouldn't fit. stories = {'headline','stats','body'}, first is the lead; also = strings;
+    talk = gazette.parse_talk's answer or None."""
+    import unicodedata
     import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-    import numpy as np
-    INK, MUT2, RULE = '#211d16', '#6c5e46', '#3a3227'
-    W, rgb = 11.0, matplotlib.colors.to_rgb
+    from PIL import Image, ImageDraw, ImageFont
+    W, MAX_H, L, R = 1650, 1050, 105, 1545
+    PAPER, INK, MUT2, RULE = (239, 231, 212), (33, 29, 22), (108, 94, 70), (58, 50, 39)
+    fdir = os.path.join(matplotlib.get_data_path(), 'fonts', 'ttf')
+    probe = ImageDraw.Draw(Image.new('RGB', (4, 4)))
+    cache = {}
 
-    def page(H):
-        fig = plt.figure(figsize=(W, H))
-        ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, W); ax.set_ylim(H, 0); ax.axis('off')
-        return fig, ax
+    def font(size, style=''):
+        k = (int(size), style)
+        if k not in cache:
+            cache[k] = ImageFont.truetype(os.path.join(fdir, f'DejaVuSerif{style}.ttf'), k[0])
+        return cache[k]
 
-    def sheet(ax, y0, y1, torn, seed):
-        """Parchment from y0 to y1 with a torn edge at `torn` (one of the two)."""
-        shade = np.abs(np.linspace(-1, 1, 500)) ** 6 * 0.16
-        im = ax.imshow(np.array(rgb('#efe7d4'))[None, None, :] * (1 - shade[None, :, None]),
-                       extent=(0.35, W - 0.35, y1, y0), aspect='auto', zorder=0)
-        xs = np.linspace(0.35, W - 0.35, 90)
-        rough = np.random.default_rng(seed).random(90)
-        rough = 0.07 * np.convolve(rough, np.ones(9) / 9, 'same') + 0.04 * rough
-        edge = torn + rough * (-1 if torn == y1 else 1)
-        far = y0 if torn == y1 else y1
-        clip = plt.Polygon(list(zip(xs, edge)) + [(W - 0.35, far), (0.35, far)], closed=True, transform=ax.transData)
-        im.set_clip_path(clip)
+    def clean(t):
+        return unicodedata.normalize('NFKC', t or '')     # fancy alphabets to plain letters
 
-    def roll(ax, top):
-        curve = np.sin(np.linspace(0.12, np.pi - 0.12, 120)) ** 0.6
-        ax.imshow(np.clip(np.array(rgb('#e2d5b8'))[None, None, :] * (0.52 + 0.50 * curve[:, None, None]), 0, 1),
-                  extent=(0.22, W - 0.22, top + 0.52, top), aspect='auto', zorder=2)
-        for x in (0.06, W - 0.22):
-            ax.add_patch(plt.Rectangle((x, top + 0.08), 0.16, 0.36, color='#5a3d22', zorder=2))
+    def lines(t, f, width):
+        out, cur = [], ''
+        for w in clean(t).split():
+            while probe.textlength(w, f) > width:         # one endless word: split it
+                n = next(n for n in range(len(w), 0, -1) if n == 1 or probe.textlength(w[:n], f) <= width)
+                out += [cur, w[:n]]
+                cur, w = '', w[n:]
+            nxt = f'{cur} {w}'.strip()
+            if probe.textlength(nxt, f) <= width:
+                cur = nxt
+            else:
+                out.append(cur)
+                cur = w
+        return [x for x in out + [cur] if x]
 
-    def shadow(ax, y0, y1, a0, a1):
-        ramp = np.zeros((40, 1, 4)); ramp[:, 0, 3] = np.linspace(a0, a1, 40)
-        ax.imshow(ramp, extent=(0.35, W - 0.35, y1, y0), aspect='auto', zorder=1)
+    class Page:
+        """Records what to draw; the picture's height is known only at the end."""
+        def __init__(self, scale):
+            self.k, self.ops, self.y = scale, [], 0
 
-    def png(fig, ax, H):
-        ax.set_xlim(0, W); ax.set_ylim(H, 0)
-        buf = io.BytesIO(); fig.savefig(buf, format='png', dpi=110, transparent=True); plt.close(fig)
+        def put(self, t, size, x=L, width=R - L, style='', color=INK, mid=False, lead=1.22):
+            f = font(size * self.k, style)
+            for ln in lines(t, f, width):
+                self.ops.append(('t', x + (width - probe.textlength(ln, f)) / 2 if mid else x, self.y, ln, f, color))
+                self.y += size * self.k * lead
+
+        def rule(self, w=3, x0=L, x1=R):
+            self.ops.append(('r', x0, x1, self.y, w))
+
+        def columns(self, blocks):
+            """Blocks two to a row, each row starting level."""
+            half, gap = (R - L - 80) // 2, 80
+            for n in range(0, len(blocks), 2):
+                top, low = self.y, self.y
+                for c, b in enumerate(blocks[n:n + 2]):
+                    self.y = top
+                    b(L + c * (half + gap), half)
+                    low = max(low, self.y)
+                if len(blocks) > n + 1:
+                    self.ops.append(('v', L + half + gap // 2, top + 6, low))
+                self.y = low + 26 * self.k
+
+    def scores(p):
+        p.y = 104
+        p.put('THE CIGAR LOUNGE', 27, style='-Bold', color=MUT2, mid=True)
+        p.put('THE GAZETTE', 108, style='-Bold', mid=True, lead=1.2)
+        p.y += 6; p.rule(3); p.y += 10
+        p.put(date_label, 27, style='-Bold', color=MUT2, mid=True)
+        p.y += 4; p.rule(8); p.y += 26
+        if stories:
+            a = stories[0]
+            p.put(a['headline'], 66, style='-Bold')
+            p.put(a['stats'], 34, style='-Bold', color=MUT2)
+            if a.get('body'):
+                p.put(a['body'], 37)
+        if stories[1:]:
+            p.y += 18; p.rule(3); p.y += 22
+
+            def block(st):
+                def draw(x, w):
+                    p.put(st['headline'], 42, x, w, '-Bold')
+                    p.y += 2
+                    p.put(st['stats'], 28, x, w, '-Bold', MUT2)
+                return draw
+            p.columns([block(st) for st in stories[1:]])
+        if also:
+            p.rule(3); p.y += 14
+            p.put('Also in the hundreds: ' + ' · '.join(also), 31)
+
+    def chat(p):
+        p.y = 104 if not stories else 34
+        if not stories:
+            p.put('THE GAZETTE', 80, style='-Bold', mid=True)
+            p.put(date_label, 27, style='-Bold', color=MUT2, mid=True)
+        p.rule(8); p.y += 14
+        p.put('AROUND THE LOUNGE', 40, style='-Bold', color=MUT2, mid=True)
+        p.y += 4; p.rule(3); p.y += 24
+        items = talk.get('items') or []
+        if items:
+            p.put(items[0]['headline'], 56, style='-Bold')
+            p.y += 4
+            p.put(items[0]['body'], 38)
+        if items[1:]:
+            p.y += 20; p.rule(3); p.y += 22
+
+            def block(it):
+                def draw(x, w):
+                    p.put(it['headline'], 42, x, w, '-Bold')
+                    p.y += 4
+                    p.put(it['body'], 34, x, w)
+                return draw
+            p.columns([block(it) for it in items[1:]])
+        q = talk.get('quote')
+        if q:
+            p.y += 6; p.rule(3, W // 2 - 220, W // 2 + 220); p.y += 20
+            p.put(f"\u201c{q['text']}\u201d", 42, style='-Italic', mid=True)
+            p.put(q['who'], 29, style='-Bold', color=MUT2, mid=True)
+
+    def picture(build, top_roll, foot_roll):
+        foot = 118 if foot_roll else 44
+        for k in (1, .94, .88, .82, .76, .7, .64):
+            p = Page(k)
+            build(p)
+            if p.y + foot <= MAX_H:
+                break
+        H = min(MAX_H, int(p.y + foot))
+        img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        y0, y1 = (50 if top_roll else 0), (H - 50 if foot_roll else H)
+        for x in range(46, W - 46):                       # paper, darker toward its sides
+            shade = 1 - 0.15 * abs(2 * x / W - 1) ** 6
+            d.line([(x, y0), (x, y1)], fill=tuple(int(c * shade) for c in PAPER) + (255,))
+        for on, top in ((top_roll, 6), (foot_roll, H - 82)):
+            if not on:
+                continue
+            for r in range(76):
+                b = 0.55 + 0.47 * (1 - abs(r / 37.5 - 1) ** 2.4)
+                d.line([(26, top + r), (W - 26, top + r)],
+                       fill=tuple(min(255, int(c * b)) for c in (226, 213, 184)) + (255,))
+            for x in (6, W - 26):
+                d.rectangle([x, top + 12, x + 20, top + 64], fill=(90, 61, 34, 255))
+        for op in p.ops:
+            if op[0] == 't':
+                d.text((op[1], op[2]), op[3], font=op[4], fill=op[5])
+            elif op[0] == 'r':
+                d.rectangle([op[1], op[3], op[2], op[3] + op[4] - 1], fill=RULE)
+            else:
+                d.rectangle([op[1], op[2], op[1] + 1, op[3]], fill=RULE)
+        buf = io.BytesIO()
+        img.save(buf, format='PNG')
         return buf.getvalue()
 
-    H = 3.3
-    fig, ax = page(H)
-    sheet(ax, 0.30, H - 0.04, H - 0.04, 7); shadow(ax, 0.56, 0.76, 0.28, 0); roll(ax, 0.06)
-
-    def text(y, s, size, color=INK):
-        ax.text(W / 2, y, s, fontsize=size, ha='center', va='center', fontweight='bold', color=color,
-                family='DejaVu Serif', zorder=3)
-
-    def rule(y, lw):
-        ax.plot([0.9, W - 0.9], [y, y], color=RULE, lw=lw, solid_capstyle='butt', zorder=3)
-    text(0.98, 'T H E   C I G A R   L O U N G E', 14, MUT2)
-    text(1.63, 'THE GAZETTE', 62)
-    rule(2.25, 1.2); text(2.49, date_label, 15, MUT2); rule(2.73, 3.2)
-    top = png(fig, ax, H)
-
-    H = 1.0
-    fig, ax = page(H)
-    sheet(ax, 0.04, 0.70, 0.04, 11); shadow(ax, 0.26, 0.44, 0, 0.28); roll(ax, 0.42)
-    return top, png(fig, ax, H)
+    pages = []
+    if stories:
+        pages.append(picture(scores, True, not talk))
+    if talk:
+        pages.append(picture(chat, not stories, True))
+    return pages
 
 
 def render_season_card(*, player, season_label, gp, rank, field_size,

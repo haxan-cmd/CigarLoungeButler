@@ -71,7 +71,7 @@ def test_posts_once_and_survives_a_broken_summary(monkeypatch):
         posts[:] = [['job:gazette', str(int((evening - timedelta(days=1)).timestamp())), '']]
         await tick(cog)
         assert len(sent) == 1 and '104 kills' in sent[0][0] and 'Maul on trial' in sent[0][0]
-        assert [f.filename for f in sent[0][1]['files']] == ['gazette_top.png', 'gazette_foot.png']
+        assert [f.filename for f in sent[0][1]['files']] == ['gazette_1.png', 'gazette_2.png']
         assert all(f'attachment://{f.filename}' in sent[0][0] for f in sent[0][1]['files']) and 'P1: I think' in asked[0]
         posts[:] = [['job:gazette', str(int(evening.timestamp())), '']]
         await tick(cog)

@@ -64,7 +64,7 @@ def _player(row):
     return _s(row, 2) or 'name:' + _s(row, 1).lower()
 
 
-def pick(rows, stories=6):
+def pick(rows, stories=5):
     """(runs to write up, milestone runs to list by name). One story per player, unless a
     second run of theirs is a milestone and the page has room."""
     runs = [r for r in rows if 'Unlisted' not in _s(r, 11) and 'Resubmit' not in _s(r, 11)]
@@ -178,8 +178,8 @@ TALK_SYSTEM = """You write the "Around the Lounge" column of The Gazette, the da
 
 You are given one day of messages from the main chat. Report what people actually talked about.
 
-- Pick the topics that got the most talk or reactions. One lead item and up to three shorter ones.
-- Each item needs a short newspaper headline (at most 9 words, capitals only for the first word and names) and one or two sentences (at most 240 characters).
+- Pick the topics that got the most talk or reactions. One lead item and up to two shorter ones.
+- Each item needs a short newspaper headline (at most 9 words, capitals only for the first word and names) and one or two sentences (at most 170 characters).
 - Be specific: who said what, what the argument was, how it ended. Name the people involved exactly as written before their messages.
 - Only what is in the messages. Never invent events, motives or quotes, and leave out anything you aren't sure of. If the day was thin, return fewer items.
 - Tease people for what they said about games, food, films and the like. Leave out health, family, relationships, money, real-life trouble, sexual talk, insults about who somebody is, and real quarrels. If a topic can't be told without those, skip it.
@@ -243,7 +243,7 @@ def parse_talk(reply, messages):
     for it in data.get('items') if isinstance(data.get('items'), list) else []:
         if not isinstance(it, dict):
             continue
-        head, body = _tidy(it.get('headline'), 90), _tidy(it.get('body'), 300)
+        head, body = _tidy(it.get('headline'), 90), _tidy(it.get('body'), 230)
         people = it.get('people') if isinstance(it.get('people'), list) else []
         if (head and body and people and all((_norm(str(p)) or str(p)) in said for p in people)
                 and not _NO_PRINT.search(f'{head} {body}') and 'http' not in body):
@@ -255,40 +255,23 @@ def parse_talk(reply, messages):
         if (4 <= len(text) <= 140 and _norm(text) and not _NO_PRINT.search(text) and 'http' not in text
                 and any(_norm(text) in _norm(line) for line in mine)):
             quote = {'who': plain(who), 'text': _tidy(text, 140)}
-    return {'items': items[:4], 'quote': quote} if items or quote else None
+    return {'items': items[:3], 'quote': quote} if items or quote else None
 
 
-# ── the post ─────────────────────────────────────────────────────────────────
+# ── as text ──────────────────────────────────────────────────────────────────
 
-LIMIT = 3900    # Discord allows 4000 characters of text in one of these messages
-
-
-def layout(stories, also=(), talk=None, chivgami='', esc=lambda s: s):
-    """The post as sections (a divider goes between each), each a list of paragraphs (a gap goes
-    between each). Real message text, so it's readable in the channel: '#' lines are Discord's heading sizes, '-#' its small print.
-    `esc` escapes markdown in names and headlines."""
-    def small(st):
-        run = f" · [run]({st['link']})" if st.get('link', '').startswith('https://') else ''
-        return f"-# {esc(st['stats'])}{run}"
-    blocks = []
+def as_text(stories, also=(), talk=None):
+    """[scores, chat] in words: each picture's description for screen readers, and the post
+    itself if drawing fails."""
+    out = []
     if stories:
-        lead = stories[0]
-        blocks.append([f"## {esc(lead['headline'])}\n" + (f"{lead['body']}\n" if lead['body'] else '') + small(lead)])
-    if stories[1:]:
-        blocks.append([f"**{esc(st['headline'])}**\n{small(st)}" for st in stories[1:]])
-    if also:
-        blocks.append(["**Also in the hundreds**\n" + esc(' · '.join(also))])
+        out.append('\n'.join([f"{x['headline']}. {x['stats']}." for x in stories]
+                             + (['Also in the hundreds: ' + ', '.join(also)] if also else [])))
     if talk:
-        items = [f"**{esc(it['headline'])}**\n{esc(it['body'])}" for it in talk.get('items') or []]
         q = talk.get('quote')
-        if q:
-            items.append(f"> *\u201c{esc(q['text'])}\u201d*\n> -# {esc(q['who'])}")
-        blocks.append(["## Around the Lounge\n" + items[0]] + items[1:])
-    if chivgami:
-        blocks.append([f"-# {esc(chivgami)}"])
-    while sum(len(p) for b in blocks for p in b) > LIMIT and len(blocks) > 1:
-        blocks.pop()
-    return blocks
+        out.append('\n'.join([f"{x['headline']}. {x['body']}" for x in talk.get('items') or []]
+                             + ([f"{q['who']}: \u201c{q['text']}\u201d"] if q else [])))
+    return out
 
 
 # ── when ─────────────────────────────────────────────────────────────────────

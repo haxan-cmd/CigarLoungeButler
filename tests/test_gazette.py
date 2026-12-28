@@ -21,14 +21,14 @@ def test_every_hundred_beats_a_tidy_game_with_a_big_carry():
     # INCIDENT: the carry bonus (3 points a kill) let 144/78 outrank 100-kill games.
     runs = [row('Carry', 145, 95, mate=20), row('Plain', 190, 80)] + [row(f'H{i}', 130 + i, 100 + i) for i in range(4)]
     top, rest = G.pick(runs)
-    assert names(top)[:4] == ['H3', 'H2', 'H1', 'H0'] and set(names(top)[4:]) == {'Carry', 'Plain'} and not rest
+    assert names(top)[:4] == ['H3', 'H2', 'H1', 'H0'] and names(top)[4:] == ['Carry'] and not rest
 
 
 def test_triple_leads_and_leftover_milestones_are_listed():
     runs = [row(f'H{i}', 140, 100 + i) for i in range(8)] + [row('T', 155, 101, 'Triple, 100 Kills')]
     top, rest = G.pick(runs)
-    assert top[0][1] == 'T' and len(top) == 6 and names(rest) == ['H2', 'H1', 'H0']
-    assert G.also(rest, cap=2) == ['H2 140/102', 'H1 140/101', 'and 1 more']
+    assert top[0][1] == 'T' and len(top) == 5 and names(rest) == ['H3', 'H2', 'H1', 'H0']
+    assert G.also(rest, cap=2) == ['H3 140/103', 'H2 140/102', 'and 2 more']
 
 
 def test_same_player_twice_only_for_a_milestone():
@@ -40,7 +40,7 @@ def test_same_player_twice_only_for_a_milestone():
 def test_last_story_is_kept_for_something_different():
     runs = [row(f'P{i}', 180 - i, 80) for i in range(8)] + [row('Uphill', 105, 45, 'Brutal')]
     top, _ = G.pick(runs)
-    assert 'Uphill' in names(top) and names(top)[:5] == [f'P{i}' for i in range(5)]
+    assert 'Uphill' in names(top) and names(top)[:4] == [f'P{i}' for i in range(4)]
     assert 'Uphill' not in names(G.pick([row(f'H{i}', 140, 101) for i in range(6)] + runs)[0])
     assert G.pick([row('X', 300, 200, 'Unlisted'), row('Y', 300, 200, 'Resubmit')]) == ([], [])
 
@@ -92,15 +92,18 @@ def test_goes_out_once_an_evening():
     assert not G.due(datetime(2026, 12, 28, 9), datetime(2026, 12, 26, 20, 30))  # waits for the evening
 
 
-def test_layout_is_readable_text_and_fits():
-    a = row('Boe_', 150, 101, '100 Kills')
-    a[12] = 'https://discord.com/channels/1/2/3'
-    st = G.write_up([a, row('B', 120, 50)])
-    chat = {'items': [{'headline': 'Film beats duty', 'body': 'He stayed in.'}], 'quote': {'who': 'DC', 'text': 'no'}}
-    out = G.layout(st, ['C 140/100'], chat, 'New chivgami lines: X 1/2/3', lambda s: s.replace('_', '\\_'))
-    assert out[0][0].startswith('## Boe\\_ piles up') and '[run](https://discord.com/channels/1/2/3)' in out[0][0]
-    assert '[run]' not in out[1][0] and len(out) == 5 and out[3][0].startswith('## Around the Lounge') and len(out[3]) == 2
-    big = {'items': [{'headline': 'h' * 90, 'body': 'b' * 300}] * 4, 'quote': None}
-    many = G.write_up([row('N' * 32, 150, 101, '100 Kills, Brutal, Flawless')] * 6)
-    assert sum(len(p) for b in G.layout(many, ['x' * 40] * 10, big, 'c' * 900) for p in b) <= 3900
-    assert G.layout([], (), chat)[0][0].startswith('## Around')
+def test_pages_fit_what_discord_shows():
+    import io
+    import pytest
+    pytest.importorskip('matplotlib')
+    Image = pytest.importorskip('PIL.Image')
+    from utils.charts import render_gazette
+    many = G.write_up([row('N' * 32, 150, 101, '100 Kills, Brutal, Flawless')] * 5)
+    item_ = {'headline': 'word ' * 18, 'body': 'some words ' * 20}
+    full = {'items': [item_] * 3, 'quote': {'who': 'X', 'text': 'q ' * 70}}
+    for st, talk_, pages in ((many, full, 2), (many[:1], None, 1), ([], full, 1), (many[:2], {'items': [], 'quote': full['quote']}, 2)):
+        out = render_gazette('DECEMBER 27, 2026', st, ['HKG L𝔼GIΘℕ 140/100'] * 10 if st else [], talk_)
+        assert len(out) == pages == len(G.as_text(st, [], talk_))
+        for png in out:
+            w, h = Image.open(io.BytesIO(png)).size
+            assert w == 1650 and h <= 1050
