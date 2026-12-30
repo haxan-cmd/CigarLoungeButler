@@ -330,7 +330,7 @@ def build_challenge_rules_embeds():
         colour=C("#1D9E75"),
     )
     e.add_field(name="Ranks (total bounties completed)", value=(
-        "0 — Lounger\n1 — Insider\n2 — Regular\n3 — Made Man\n"
+        "0 — Lounger\n1 — Regular\n2 — Insider\n3 — Made Man\n"
         "4 — High Roller\n5 — Kingpin\n6+ — Legend"
     ), inline=False)
     embeds.append(e)

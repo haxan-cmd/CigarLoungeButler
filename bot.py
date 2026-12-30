@@ -1059,6 +1059,7 @@ COGS = [
     "cogs.join",
     "cogs.suggestions",
     "cogs.ranged",
+    "cogs.ladder",
 ]
 if config.COUNTING_REFEREE_ENABLED:
     COGS.append("cogs.counting")
