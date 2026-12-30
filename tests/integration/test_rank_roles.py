@@ -72,9 +72,11 @@ def test_going_forward_only(monkeypatch):
         await cog._sync()
         assert names(new) == ['Loungers', 'Regulars'] and names(vet) == ['Loungers', 'Regulars', 'Insiders']
         assert names(over) == ['Made Man']                                           # never lowered
-        assert names(behind) == ['Insiders'] and len(said) == 1
+        assert names(behind) == ['Insiders'] and len(said) == 3                      # one line each, once
+        assert '**P2**' in said[1] and '**Insider**' in said[1] and '1 bounty' in said[2]
         done['9'] = [4]
         total['4'] = 6
         await cog._sync()
         assert names(behind) == ['Insiders', 'Legend']                               # catches up on the next one
+        assert len(said) == 4 and '**Legend**' in said[3] and '6 bounties' in said[3]
     asyncio.run(go())

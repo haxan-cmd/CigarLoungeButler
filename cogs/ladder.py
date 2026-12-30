@@ -6,6 +6,7 @@ never taken away, and nobody who already holds an equal or higher one is touched
 for new completions rather than hooking into them, so ones credited by hand, by the repair job
 or around a restart all count."""
 import json
+import random
 
 import discord
 from discord.ext import commands, tasks
@@ -16,6 +17,17 @@ from utils.helpers import is_shutting_down, nerve_log_error
 from utils.ranks import get_player_title
 
 _STATE = 'rank_roles'       # index_posts row; its text is the list of completions dealt with
+
+_PROMOTED = (
+    "{who} has finished {n} and moves up to **{role}**. I have adjusted the seating.",
+    "Another bounty settled. {who} is now **{role}**, with {n} to show for it.",
+    "{who} is **{role}** as of today. {n} completed. Do try to look surprised.",
+    "The ledger says {n}, so the door opens a little wider. {who}, **{role}**.",
+)
+_LEGEND = (
+    "{who} has finished {n}. There is nothing above **Legend**, so this is as far as I can carry the bags.",
+    "{n} completed. {who} is a **Legend**. I shall have the good chair brought up.",
+)
 
 
 def completions(rows):
@@ -87,7 +99,7 @@ class LadderCog(commands.Cog):
             n, want = await self._rank(did)
             if not n:
                 continue            # their progress isn't saved yet: next time
-            member = guild.get_member(int(did))
+            member, news = guild.get_member(int(did)), ''
             if member and want > held(member, roles):
                 try:
                     if not roles[want]:
@@ -97,8 +109,18 @@ class LadderCog(commands.Cog):
                     failed = e
                     continue
                 print(f'[RANKS] {member.display_name} -> {roles[want].name} ({n} bounties)')
+                top = want == len(config.PLAYER_TITLES) - 1
+                news = random.choice(_LEGEND if top else _PROMOTED).format(
+                    who=f'**{discord.utils.escape_markdown(member.display_name)}**',
+                    n='1 bounty' if n == 1 else f'{n} bounties', role=config.PLAYER_TITLES[want])
             seen.add(key)
             await _db.upsert_index_post(_STATE, json.dumps(sorted(seen)), '')
+            if news:                # after saving, so he can't announce the same one twice
+                try:
+                    await guild.get_channel(config.MAIN_CHANNEL_ID).send(
+                        news, allowed_mentions=discord.AllowedMentions.none())
+                except Exception as e:
+                    nerve_log_error('Rank announcement', e)
         if failed:
             raise failed
 
