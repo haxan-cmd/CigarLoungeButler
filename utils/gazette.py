@@ -6,6 +6,8 @@ Scores: picked and worded in code from the runs themselves, no AI. Milestones co
 out a 100-kill one; the last story is kept for something different (a carry, a hard lobby, a
 flawless). Milestone runs without a story of their own are listed by name.
 
+Number ones: boards whose top score was set by one of the day's runs, grouped by player.
+
 Main chat: an AI summary of the day's messages. The chat is untrusted text and the page is
 public, so parse_talk() only lets through items about people who really spoke, and a quote
 only if that person really typed it.
@@ -13,6 +15,7 @@ only if that person really typed it.
 import json
 import re
 
+from utils import boards as _boards
 from utils.parsing import _EMOJI_RUN, is_vip
 
 
@@ -172,6 +175,57 @@ def also(rows, cap=10):
     return bits + ([f"and {len(rows) - cap} more"] if len(rows) > cap else [])
 
 
+# ── number ones ──────────────────────────────────────────────────────────────
+
+_UNIT = {'TDs': 'TD', 'kills': 'K', 'points': 'pts'}
+
+
+def number_ones(board_rows, day_rows, map_kills=None):
+    """Who holds a #1 with a run from today: [{name, count, boards: ['Messer 160 TD, 90 K']}],
+    most boards first. `board_rows` are leaderboard_data rows in id order; `map_kills` is
+    {map board: (player, kills, link, discord_id)}, since map kills have no stored board. A
+    board's takedown and kill #1s share one entry but count as two."""
+    links = {_s(r, 12) for r in day_rows} - {''}
+    top = {}
+    for r in board_rows:
+        if r[0] != 'The Hundred Handed' and _i(r, 3) > 0 and (r[0] not in top or _i(r, 3) > _i(top[r[0]], 3)):
+            top[r[0]] = r
+    wins = []
+    for name, r in top.items():
+        if _s(r, 4) in links:
+            kills = _boards.is_kills_board(name)
+            unit = _boards.board_unit(name)
+            wins.append((name[:-len(' Kills')] if kills else name, 1 if kills else 0,
+                         f"{_i(r, 3):,} {_UNIT.get(unit, unit)}", _s(r, 1), _s(r, 2)))
+    for name, (who, kills, link, did) in (map_kills or {}).items():
+        if link in links:
+            wins.append((name, 1, f'{kills} K', who, did))
+    people = {}
+    for board, order, score, who, did in wins:
+        p = people.setdefault(did or 'name:' + who.lower(), {'name': plain(who), 'count': 0, 'by': {}})
+        p['count'] += 1
+        p['by'].setdefault(board, []).append((order, score))
+    out = []
+    for p in people.values():
+        rows = sorted(p['by'].items(), key=lambda kv: (_boards.is_map_board(kv[0]), -len(kv[1]), kv[0]))
+        out.append({'name': p['name'], 'count': p['count'],
+                    'boards': [f"{b.replace(' - ', '/')} {', '.join(s for _o, s in sorted(v))}" for b, v in rows]})
+    return sorted(out, key=lambda p: (-p['count'], p['name'].lower()))
+
+
+def number_ones_page(people, players=7, each=5):
+    """What fits on the page: (headline, the leader's boards, [(name, boards)], the rest by name)."""
+    def some(p, n):
+        extra = len(p['boards']) - n
+        return ' · '.join(p['boards'][:n]) + (f' · and {extra} more' if extra > 0 else '')
+    a = people[0]
+    head = f"{a['name']} takes {a['count']} number ones" if a['count'] > 1 else f"{a['name']} takes a number one"
+    return (head, some(a, 8), [(f"{p['name']} ({p['count']})" if p['count'] > 1 else p['name'], some(p, each))
+                               for p in people[1:players]],
+            [f"{p['name']} {p['count']}" for p in people[players:players + 14]]
+            + ([f'and {len(people) - players - 14} more'] if len(people) > players + 14 else []))
+
+
 # ── main chat ────────────────────────────────────────────────────────────────
 
 TALK_SYSTEM = """You write the "Around the Lounge" column of The Gazette, the daily newspaper of a Chivalry 2 community. You are its Butler: dry, observant, lightly mocking, fond of these people underneath.
@@ -260,13 +314,17 @@ def parse_talk(reply, messages):
 
 # ── as text ──────────────────────────────────────────────────────────────────
 
-def as_text(stories, also=(), talk=None):
-    """[scores, chat] in words: each picture's description for screen readers, and the post
+def as_text(stories, also=(), talk=None, firsts=()):
+    """[scores, number ones, chat] in words: each picture's description for screen readers, and the post
     itself if drawing fails."""
     out = []
     if stories:
         out.append('\n'.join([f"{x['headline']}. {x['stats']}." for x in stories]
                              + (['Also in the hundreds: ' + ', '.join(also)] if also else [])))
+    if firsts:
+        head, lead, rest, more = number_ones_page(firsts)
+        out.append('\n'.join([f'New number ones. {head}: {lead}.'] + [f'{n}: {b}.' for n, b in rest]
+                             + (['Also: ' + ', '.join(more)] if more else [])))
     if talk:
         q = talk.get('quote')
         out.append('\n'.join([f"{x['headline']}. {x['body']}" for x in talk.get('items') or []]

@@ -304,12 +304,12 @@ def render_breakdown(*, title, subtitle, pairs, value_label, footer,
     return buf.getvalue()
 
 
-def render_gazette(date_label, stories, also=(), talk=None):
-    """The Gazette as one or two landscape PNGs: scores, then main chat. Discord shows a
+def render_gazette(date_label, stories, also=(), talk=None, firsts=()):
+    """The Gazette as one to three landscape PNGs: scores, new number ones, main chat. Discord shows a
     picture at most 550 x 350, shrinking anything taller, so each page is drawn at three times
     that and its text is sized to read without opening it. Type shrinks a little if a busy day
     wouldn't fit. stories = {'headline','stats','body'}, first is the lead; also = strings;
-    talk = gazette.parse_talk's answer or None."""
+    talk = gazette.parse_talk's answer or None; firsts = gazette.number_ones."""
     import unicodedata
     import matplotlib
     from PIL import Image, ImageDraw, ImageFont
@@ -328,20 +328,23 @@ def render_gazette(date_label, stories, also=(), talk=None):
     def clean(t):
         return unicodedata.normalize('NFKC', t or '')     # fancy alphabets to plain letters
 
+    GLUE = '\ue000'                                      # a space a line never breaks at
+
     def lines(t, f, width):
         out, cur = [], ''
+        size = lambda s: probe.textlength(s.replace(GLUE, ' '), f)
         for w in clean(t).split():
-            while probe.textlength(w, f) > width:         # one endless word: split it
-                n = next(n for n in range(len(w), 0, -1) if n == 1 or probe.textlength(w[:n], f) <= width)
+            while size(w) > width:         # one endless word: split it
+                n = next(n for n in range(len(w), 0, -1) if n == 1 or size(w[:n]) <= width)
                 out += [cur, w[:n]]
                 cur, w = '', w[n:]
             nxt = f'{cur} {w}'.strip()
-            if probe.textlength(nxt, f) <= width:
+            if size(nxt) <= width:
                 cur = nxt
             else:
                 out.append(cur)
                 cur = w
-        return [x for x in out + [cur] if x]
+        return [x.replace(GLUE, ' ') for x in out + [cur] if x]
 
     class Page:
         """Records what to draw; the picture's height is known only at the end."""
@@ -397,8 +400,37 @@ def render_gazette(date_label, stories, also=(), talk=None):
             p.rule(3); p.y += 14
             p.put('Also in the hundreds: ' + ' · '.join(also), 31)
 
-    def chat(p):
+    def ones(p):
+        from utils.gazette import number_ones_page
+        import re
+        head, lead, rest, more = number_ones_page(firsts)
+
+        def glue(t):                                      # keep '106 TD ·' and 'and 7 more' whole
+            t = re.sub(r' (TD|K|pts)\b', GLUE + r'\1', t).replace(' · ', GLUE + '· ')
+            return re.sub(r'and (\d+) more', f'and{GLUE}\\1{GLUE}more', t)
         p.y = 104 if not stories else 34
+        p.rule(8); p.y += 14
+        p.put('NEW NUMBER ONES', 40, style='-Bold', color=MUT2, mid=True)
+        p.y += 4; p.rule(3); p.y += 24
+        p.put(head, 56, style='-Bold')
+        p.y += 4
+        p.put(glue(lead), 34)
+        if rest:
+            p.y += 20; p.rule(3); p.y += 22
+
+            def block(who, boards):
+                def draw(x, w):
+                    p.put(who, 38, x, w, '-Bold')
+                    p.y += 2
+                    p.put(glue(boards), 29, x, w)
+                return draw
+            p.columns([block(*r) for r in rest])
+        if more:
+            p.rule(3); p.y += 14
+            p.put(glue('Also: ' + ' · '.join(more)), 29)
+
+    def chat(p):
+        p.y = 104 if not stories and not firsts else 34
         if not stories:
             p.put('THE GAZETTE', 80, style='-Bold', mid=True)
             p.put(date_label, 27, style='-Bold', color=MUT2, mid=True)
@@ -462,9 +494,11 @@ def render_gazette(date_label, stories, also=(), talk=None):
 
     pages = []
     if stories:
-        pages.append(picture(scores, True, not talk))
+        pages.append(picture(scores, True, not talk and not firsts))
+    if firsts:
+        pages.append(picture(ones, not stories, not talk))
     if talk:
-        pages.append(picture(chat, not stories, True))
+        pages.append(picture(chat, not stories and not firsts, True))
     return pages
 
 

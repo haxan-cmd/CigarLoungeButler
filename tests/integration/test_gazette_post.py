@@ -38,12 +38,16 @@ def test_posts_once_and_survives_a_broken_summary(monkeypatch):
     guild = NS(get_channel=lambda _i: Ch(), me=NS(id=99))
     run = [''] * 27
     run[1], run[2], run[3], run[5], run[6], run[7], run[8], run[9], run[11] = 'DC', '1', 'Maul', 'Falmire', 'Agatha', '150', '104', '9', '100 Kills'
+    run[12] = 'L1'
 
     async def recent(_m):
         return [run]
 
     async def none(*_a):
         return []
+
+    async def stored():
+        return [['Maul', 'DC', '1', '150', 'L1', 'Maul'], ['Messer', 'Old', '2', '170', 'L0', 'Messer']]
 
     async def index():
         return posts
@@ -57,6 +61,8 @@ def test_posts_once_and_survives_a_broken_summary(monkeypatch):
                 if len(asked) == 1 else 'sorry, no')
     monkeypatch.setattr(per._db, 'get_recent_submissions', recent)
     monkeypatch.setattr(per._db, 'chivgamis_since', none)
+    monkeypatch.setattr(per._db, 'get_all_leaderboard_data', stored)
+    monkeypatch.setattr(per._db, 'get_board_submissions', lambda: recent(0))
     monkeypatch.setattr(per._db, 'get_all_index_posts', index)
     monkeypatch.setattr(per._db, 'upsert_index_post', upsert)
     monkeypatch.setattr(per, '_butler_complete', ai)
@@ -64,6 +70,7 @@ def test_posts_once_and_survives_a_broken_summary(monkeypatch):
     monkeypatch.setattr(bounty, '_community_now', lambda: evening)
     cog = NS(bot=NS(get_guild=lambda _i: guild))
     cog._gazette_talk = lambda g, s: per.PersonalityCog._gazette_talk(cog, g, s)
+    cog._gazette_firsts = lambda r: per.PersonalityCog._gazette_firsts(cog, r)
     cog._run_run_of_the_day = lambda **k: per.PersonalityCog._run_run_of_the_day(cog, **k)
 
     async def go():
@@ -71,7 +78,8 @@ def test_posts_once_and_survives_a_broken_summary(monkeypatch):
         posts[:] = [['job:gazette', str(int((evening - timedelta(days=1)).timestamp())), '']]
         await tick(cog)
         assert len(sent) == 1 and '104 kills' in sent[0][0] and 'Maul on trial' in sent[0][0]
-        assert [f.filename for f in sent[0][1]['files']] == ['gazette_1.png', 'gazette_2.png']
+        assert [f.filename for f in sent[0][1]['files']] == ['gazette_1.png', 'gazette_2.png', 'gazette_3.png']
+        assert 'DC takes 2 number ones: Maul 150 TD' in sent[0][0] and 'Falmire/Agatha 104 K' in sent[0][0] and 'Old' not in sent[0][0]
         assert all(f'attachment://{f.filename}' in sent[0][0] for f in sent[0][1]['files']) and 'P1: I think' in asked[0]
         posts[:] = [['job:gazette', str(int(evening.timestamp())), '']]
         await tick(cog)

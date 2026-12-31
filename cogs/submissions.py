@@ -4217,11 +4217,18 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                 # New #1 on any leaderboard — plain factual update (no Butler flavour).
                 # "#1" links to the run itself; board and player names get linkified.
                 new_firsts = [lb for lb, pos in placements if pos == 1]
+
+                async def _winner():
+                    # Linked by id: the Discord name often isn't the name on the card.
+                    from utils.parsing import chat_link
+                    row = await _db.get_player(discord_id_str)
+                    card = str(row[2] or '').strip() if row else ''
+                    return chat_link(player, f"https://discord.com/channels/{_guild.id}/{card}") if card else player
                 if new_firsts:
                     from cogs.personality import _linkify_reply as _lky
                     boards = ", ".join(f"**{b}**" for b in new_firsts)
-                    _first_msg = f"**{player}** took [#1]({message_link}) on {boards}."
-                    await main_channel.send(await _lky(_first_msg, _guild))
+                    _first_msg = f"**{await _winner()}** took [#1]({message_link}) on {boards}."
+                    await main_channel.send(await _lky(_first_msg, _guild, skip=()))
 
                 # Map KILLS #1 — the map's kills ranking is a LIVE section inside the map
                 # embed, NOT a stored board, so it never appears in `placements` and used
@@ -4236,7 +4243,7 @@ async def _do_finalise_submission(interaction, original_message, prompt_msg, sel
                         if (_mk_rows and (_mk_rows[0][2] or '').strip() == (message_link or '').strip()
                                 and _mk_board not in new_firsts):
                             from cogs.personality import _linkify_reply as _lky_mk
-                            _mk_msg = f"**{player}** took [#1 kills]({message_link}) on **{_mk_board}**."
+                            _mk_msg = f"**{await _winner()}** took [#1 kills]({message_link}) on **{_mk_board}**."
                             await main_channel.send(await _lky_mk(_mk_msg, _guild))
                     except Exception as _mke:
                         print(f"[KILLS#1] map-kills announce error: {_mke}")

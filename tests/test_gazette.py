@@ -107,3 +107,38 @@ def test_pages_fit_what_discord_shows():
         for png in out:
             w, h = Image.open(io.BytesIO(png)).size
             assert w == 1650 and h <= 1050
+
+
+def firsts(players, boards=6):
+    names = ['Messer', 'Maul', 'Highland Sword', 'Two-Handed Hammer', "Executioner's Axe", 'War Club', 'Halberd', 'Glaive']
+    return [{'name': f'Player Number {i}', 'count': boards * 2, 'boards': [f'{n} 160 TD, 90 K' for n in names[:boards]]}
+            for i in range(players)]
+
+
+def test_number_ones_come_from_todays_runs():
+    day = [row('DC', 160, 90), row('Arod', 140, 80)]
+    day[0][12], day[1][12] = 'L1', 'L2'
+    board = [['Messer', 'DC', '1', '160', 'L1', ''], ['Messer', 'Old', '3', '160', 'L0', ''],   # a tie: the first row leads
+             ['Messer Kills', 'DC', '1', '90', 'L1', ''], ['Maul', 'Old', '3', '170', 'L0', ''],
+             ['Maul', 'Arod', '2', '140', 'L2', ''], ['Score', 'Arod', '2', '21500', 'L2', ''],
+             ['The Hundred Handed', 'DC', '1', '9', 'L1', '']]
+    out = G.number_ones(board, day, {'Falmire - Agatha': ('DC', 90, 'L1', '1'), 'Falmire - Tenosia': ('Old', 99, 'L0', '3')})
+    assert [(p['name'], p['count'], p['boards']) for p in out] == [
+        ('DC', 3, ['Messer 160 TD, 90 K', 'Falmire/Agatha 90 K']), ('Arod', 1, ['Score 21,500 pts'])]
+    assert G.number_ones(board, []) == []
+    head, lead, rest, more = G.number_ones_page(out)
+    assert head == 'DC takes 3 number ones' and rest == [('Arod', 'Score 21,500 pts')] and not more
+
+
+def test_number_ones_page_fits_a_reset_day():
+    import io
+    import pytest
+    pytest.importorskip('matplotlib')
+    Image = pytest.importorskip('PIL.Image')
+    from utils.charts import render_gazette
+    story, chat_ = G.write_up([row('DC', 150, 101)]), {'items': [{'headline': 'a', 'body': 'b'}], 'quote': None}
+    for people in (firsts(1, 1), firsts(4), firsts(40, 8)):
+        for st, tk in ((story, chat_), (story, None), ([], None)):
+            out = render_gazette('JANUARY 1, 2027', st, [], tk, people)
+            assert len(out) == 1 + bool(st) + bool(tk) == len(G.as_text(st, [], tk, people))
+            assert all(Image.open(io.BytesIO(p)).size[1] <= 1050 for p in out)

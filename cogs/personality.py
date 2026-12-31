@@ -618,12 +618,13 @@ async def call_butler_ai(user_message, context_messages, player_name, channel_ty
         return None
 
 
-async def _linkify_reply(text, guild):
+async def _linkify_reply(text, guild, skip=None):
     """Post-process a Butler reply: wrap known board names and player names in
     masked links to their threads (bots may use masked links in plain content).
     Deterministic — the model never writes URLs. First occurrence per name,
     longest names first so 'Messer Kills' wins over 'Messer', capped so an
-    answer doesn't turn into blue soup."""
+    answer doesn't turn into blue soup. The #1 posts pass an empty skip list: every name in them
+    really is a board."""
     try:
         out = text
         linked = 0
@@ -667,7 +668,7 @@ async def _linkify_reply(text, guild):
         # Board names that are also everyday English words: linking every occurrence turns
         # normal prose into a channel chip ("your highest <#…> is 111 kills", "social credit
         # <#…>"). Skip them — the board is still reachable, the word just stays plain text.
-        _skip_link = {s.lower() for s in getattr(config, 'BUTLER_LINKIFY_SKIP', {'Score'})}
+        _skip_link = {s.lower() for s in (getattr(config, 'BUTLER_LINKIFY_SKIP', {'Score'}) if skip is None else skip)}
         for nm, tid, flags, is_feat, raw_tid in targets:
             if linked >= _max_links:
                 break
@@ -2284,6 +2285,24 @@ class PersonalityCog(commands.Cog):
             nerve_log_error('Gazette chat summary', e)
             return None
 
+    async def _gazette_firsts(self, rows):
+        """Today's new #1s for the Gazette (gazette.number_ones); [] if they can't be read."""
+        from utils import gazette as _gz, boards as _bd
+        from cogs.leaderboards import _map_kills_ranking
+        try:
+            stored, runs = await _db.get_all_leaderboard_data(), await _db.get_board_submissions()
+
+            def work():
+                maps = {f"{config.MAP_ALIASES.get((r[5] or '').strip().lower(), (r[5] or '').strip())} - {(r[6] or '').strip()}"
+                        for r in rows}
+                tops = {b: _map_kills_ranking(b, runs, 1) for b in maps if _bd.is_map_board(b)}
+                return _gz.number_ones(stored, rows, {b: t[0] for b, t in tops.items() if t})
+            return await asyncio.to_thread(work)
+        except Exception as e:
+            print(f"[GAZETTE] number ones error: {e}")
+            nerve_log_error('Gazette number ones', e)
+            return []
+
     async def _run_run_of_the_day(self, force=False, since=None):
         """Post the Gazette: the best runs and the main chat talk since the last one (24h if
         unknown). What goes on the page is decided in utils/gazette.py. force=True is
@@ -2304,16 +2323,17 @@ class PersonalityCog(commands.Cog):
             if not top and not talk:
                 return  # nothing happened
             stories = _gz.write_up(top)
+            firsts = await self._gazette_firsts(rows)
             _d = _community_now()
             date_label = f"{_d:%B} {_d.day}, {_d.year}".upper()
 
             also = _gz.also(rest)
-            words = _gz.as_text(stories, also, talk)
+            words = _gz.as_text(stories, also, talk, firsts)
             _quiet = discord.AllowedMentions.none()
             try:
                 from utils import charts as _charts
                 import io as _io2
-                pages = await _charts.render_async(_charts.render_gazette, date_label, stories, also, talk)
+                pages = await _charts.render_async(_charts.render_gazette, date_label, stories, also, talk, firsts)
                 # One gallery per page: two pictures in one message, or one gallery, get cropped
                 # into a side-by-side grid.
                 view, files = discord.ui.LayoutView(timeout=None), []
@@ -2322,7 +2342,7 @@ class PersonalityCog(commands.Cog):
                     view.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
                         f'attachment://gazette_{n}.png', description=text[:1000])))
                 await ch.send(view=view, files=files, allowed_mentions=_quiet)
-                print(f"[GAZETTE] posted: {len(stories)} stories, {len(rest)} also, chat={bool(talk)}")
+                print(f"[GAZETTE] posted: {len(stories)} stories, {len(rest)} also, {len(firsts)} with a #1, chat={bool(talk)}")
             except Exception as _ge:
                 print(f"[GAZETTE] pictures failed, posting text: {_ge}")
                 nerve_log_error('Gazette pictures', _ge)
