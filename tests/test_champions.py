@@ -16,8 +16,9 @@ def test_needs_both_records():
     assert out == {'Messer': {'key': '1', 'name': 'P1', 'td': 160, 'kills': 90}, 'Maul': None}
 
 
-def test_small_boards_and_other_boards_are_left_alone():
-    rows = board('Messer', {'1': 160, '2': 150, '3': 1, '4': 1}, {'1': 90})
+def test_one_run_is_enough_but_only_on_weapon_boards():
+    assert C.standings(board('Messer', {'1': 160}, {'1': 90}))['Messer']['key'] == '1'
+    rows = []
     for name in ('Falmire - Agatha', '100 Kills', 'Score', 'Knife'):
         rows += board(name, {'1': 160, **REST}, {'1': 90})
     assert C.standings(rows) == {}

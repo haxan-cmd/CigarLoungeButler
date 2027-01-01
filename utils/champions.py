@@ -4,8 +4,6 @@ board. Pure and unit-tested; cogs/champions.py hands out the roles.
 """
 from utils import boards as _boards
 
-MIN_PLAYERS = 5     # on the takedown board, so the first run on an empty board wins nothing
-
 
 def _score(row):
     try:
@@ -25,8 +23,8 @@ def _leaders(rows):
 
 
 def standings(board_rows, holders=None):
-    """{weapon: {'key', 'name', 'td', 'kills'} or None} for every weapon board with enough
-    players on it. None = nobody holds both. `board_rows` are leaderboard_data rows, `holders`
+    """{weapon: {'key', 'name', 'td', 'kills'} or None} for every weapon board with a
+    score on it. None = nobody holds both. `board_rows` are leaderboard_data rows, `holders`
     {weapon: key} the current Champions: matching a record doesn't take it off them. Weapons
     missing from the answer (a board just reset, say) are to be left as they are."""
     by = {}
@@ -34,8 +32,7 @@ def standings(board_rows, holders=None):
         by.setdefault(r[0], []).append(r)
     out = {}
     for weapon, rows in by.items():
-        if (_boards.is_feat_board(weapon) or _boards.is_map_board(weapon) or _boards.is_kills_board(weapon)
-                or len({_key(r) for r in rows}) < MIN_PLAYERS):
+        if (_boards.is_feat_board(weapon) or _boards.is_map_board(weapon) or _boards.is_kills_board(weapon)):
             continue
         td, kills = _leaders(rows), _leaders(by.get(f'{weapon} Kills', []))
         both = [k for k in td if k in kills]

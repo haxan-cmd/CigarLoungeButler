@@ -36,7 +36,7 @@ def test_champions_come_and_go(monkeypatch):
         await cc.ChampionsCog._sync(cog or cc.ChampionsCog(bot))
 
     async def go():
-        await tick(board('Messer', {'1': 160}, {'1': 90}))                          # too few players
+        await tick([])
         assert not server.roles and not server.said
         await tick(board('Messer', {'1': 160, **REST}, {'1': 90, **REST}))
         assert server.has(1) == ['Messer Champion'] and 'Syl' in server.said[0] and '160' in server.said[0]
