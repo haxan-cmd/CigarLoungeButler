@@ -1060,6 +1060,7 @@ COGS = [
     "cogs.suggestions",
     "cogs.ranged",
     "cogs.ladder",
+    "cogs.champions",
 ]
 if config.COUNTING_REFEREE_ENABLED:
     COGS.append("cogs.counting")
