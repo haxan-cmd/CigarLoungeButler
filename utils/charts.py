@@ -502,6 +502,103 @@ def render_gazette(date_label, stories, also=(), talk=None, firsts=()):
     return pages
 
 
+def render_card(title, to, parts, signed=()):
+    """The group card as one landscape PNG, sized like the Gazette. parts = [(user id, words)]:
+    each writer gets their own ink. signed = names for the finished card."""
+    import random
+    import matplotlib
+    from matplotlib.ft2font import FT2Font
+    from PIL import Image, ImageDraw, ImageFont
+    W, H, L, R = 1650, 1050, 190, 1460
+    NIGHT, PAPER, GOLD_, SOFT = (20, 27, 45), (250, 245, 232), (184, 142, 62), (122, 108, 84)
+    INKS = [(30, 42, 92), (134, 32, 44), (24, 92, 66), (92, 44, 116), (38, 38, 42), (152, 78, 20), (18, 96, 122)]
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    hand = os.path.join(here, 'assets', 'fonts', 'Caveat-SemiBold.ttf')
+    dejavu = os.path.join(matplotlib.get_data_path(), 'fonts', 'ttf')
+    known, cache = set(FT2Font(hand).get_charmap()), {}
+
+    def font(size, face='hand'):
+        k = (int(size), face)
+        if k not in cache:
+            path = {'hand': hand, 'print': os.path.join(dejavu, 'DejaVuSerif-Bold.ttf'),
+                    'other': os.path.join(dejavu, 'DejaVuSans-Oblique.ttf')}[face]
+            cache[k] = ImageFont.truetype(path, k[0])
+        return cache[k]
+
+    def pen(word, size):        # letters the handwriting font lacks get a plain one
+        return font(size) if all(ord(c) in known for c in word) else font(size * .72, 'other')
+
+    img = Image.new('RGB', (W, H), NIGHT)
+    d = ImageDraw.Draw(img)
+    rnd = random.Random(7)
+    for _ in range(150):        # confetti on the table around the card
+        x, y = rnd.randrange(W), rnd.randrange(H)
+        r = rnd.choice((2, 3, 4, 6))
+        d.ellipse([x, y, x + r, y + r], fill=rnd.choice((GOLD_, (226, 200, 140), (92, 104, 138))))
+    d.rectangle([64, 44, W - 64, H - 44], fill=PAPER)
+    d.rectangle([88, 68, W - 88, H - 68], outline=GOLD_, width=5)
+    d.rectangle([101, 81, W - 101, H - 81], outline=GOLD_, width=1)
+
+    size = 66
+    while size > 30 and d.textlength(title, font(size, 'print')) > R - L:
+        size -= 4
+    d.text((W / 2, 156), title, font=font(size, 'print'), fill=GOLD_, anchor='mm')
+    d.line([(W / 2 - 150, 212), (W / 2 + 150, 212)], fill=GOLD_, width=2)
+
+    ids = list(dict.fromkeys(uid for uid, _t in parts))
+    ink = {uid: INKS[n % len(INKS)] for n, uid in enumerate(ids)}
+    words = [(w, ink[uid]) for uid, t in parts for w in t.split()]
+    low = 800 if signed else 940
+
+    def split(word, size, width):
+        while d.textlength(word, pen(word, size)) > width and len(word) > 1:
+            n = next(n for n in range(len(word) - 1, 0, -1) if n == 1 or d.textlength(word[:n], pen(word, size)) <= width)
+            yield word[:n]
+            word = word[n:]
+        yield word
+
+    def lay(size):
+        x, y, out = L, 236 + size * 1.85, []
+        for w, c in words:
+            for bit in split(w, size, R - L):
+                f = pen(bit, size)
+                n = d.textlength(bit, f)
+                if x > L and x + n > R:
+                    x, y = L, y + size * .98
+                out.append((x, y, bit, f, c))
+                x += n + size * .24
+        return out, y + size * .3
+    for size in (92, 84, 76, 70, 64, 58, 52, 47, 42, 38, 34, 30):
+        placed, end = lay(size)
+        if end <= low:
+            break
+    dear = f'Dear {to},'
+    d.text((L, 232 + size * .5), dear, font=pen(dear, size), fill=INKS[0], anchor='lm')
+    for x, y, t, f, c in placed:
+        d.text((x, y + rnd.choice((-2, 0, 0, 2))), t, font=f, fill=c, anchor='ls')
+
+    if signed:
+        d.text((L, 838), 'From all of us at the Cigar Lounge', font=font(50), fill=INKS[0], anchor='lm')
+        names = ', '.join(signed)
+        for s in (36, 32, 28, 24, 21):
+            rows, cur = [], ''
+            for w in names.split():
+                nxt = f'{cur} {w}'.strip()
+                if cur and d.textlength(nxt, pen(names, s)) > R - L:
+                    rows.append(cur)
+                    cur = w
+                else:
+                    cur = nxt
+            rows.append(cur)
+            if len(rows) * s * 1.1 <= 82:
+                break
+        for n, r in enumerate(rows[:3]):
+            d.text((L, 886 + n * s * 1.1), r, font=pen(names, s), fill=SOFT, anchor='lm')
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    return buf.getvalue()
+
+
 def render_season_card(*, player, season_label, gp, rank, field_size,
                        rows, behind=None, footer='') -> bytes:
     """Personal season card.

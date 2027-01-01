@@ -5323,6 +5323,11 @@ class PersonalityCog(commands.Cog):
         if message.author.bot:
             return
 
+        # A reply to the group card is words for the card, not for him.
+        _cards = self.bot.get_cog('CardCog')
+        if _cards and _cards.is_reply(message):
+            return
+
         # Clown a designated person — occasional and spaced out, never every message
         if CLOWN_TARGET_USER_ID and message.author.id == CLOWN_TARGET_USER_ID:
             _ct = time.time()
