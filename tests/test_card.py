@@ -36,6 +36,14 @@ def test_fills_up():
     assert C.full(c) and C.add(c, 999, 999, 'Z', 'more', 9999) == 'full' and len(C.body(c)) < C.MAX_CHARS + 160
 
 
+def test_knows_when_it_is_his():
+    assert C.for_butler({'to': 'Butler'}) and C.for_butler({'to': 'the butler'}) and not C.for_butler({'to': 'Ascension'})
+    for yes in ('butler show us your card', "butler where's your new year\u2019s card", 'show the New Years card', 'butler post the card we wrote'):
+        assert C.asks_for_his(yes), yes
+    for no in ('butler show my card', 'refresh my registry card', 'your turn to submit', 'what is a registry card', 'the card is wrong'):
+        assert not C.asks_for_his(no), no
+
+
 def test_pictures():
     pytest.importorskip('matplotlib')
     Image = pytest.importorskip('PIL.Image')

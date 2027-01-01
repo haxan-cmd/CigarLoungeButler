@@ -5327,6 +5327,15 @@ class PersonalityCog(commands.Cog):
         _cards = self.bot.get_cog('CardCog')
         if _cards and _cards.is_reply(message):
             return
+        if _cards and message.channel.id in getattr(config, 'BUTLER_CHAT_CHANNEL_IDS', {MAIN_CHANNEL_ID}):
+            _ref = getattr(message.reference, 'resolved', None)
+            _to_him = (self.bot.user in message.mentions or 'butler' in (message.content or '').lower()
+                       or getattr(getattr(_ref, 'author', None), 'id', None) == self.bot.user.id)
+            try:
+                if await _cards.show_if_asked(message, _to_him):
+                    return
+            except Exception as _ce:
+                print(f"[CARD] show: {_ce!r}")
 
         # Clown a designated person — occasional and spaced out, never every message
         if CLOWN_TARGET_USER_ID and message.author.id == CLOWN_TARGET_USER_ID:

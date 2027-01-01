@@ -3,17 +3,34 @@ card; every reply to it adds the next words, whatever they are. Rules in utils/c
 import asyncio
 import io
 import json
+import random
 import time
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
+import config
 import utils.db as _db
 from utils import card as _card
-from utils.helpers import is_mod, nerve_log_error
+from utils.helpers import is_mod, is_shutting_down, nerve_log_error
 
 _STATE = 'group_card'   # index_posts row; its text is the open card, '' when there isn't one
+_KEPT = 'butler_card'   # index_posts row: the last card written to the Butler, and when he next shows it
+_DAYS = (6, 16)         # he brings it up again after this many days, at random
+_ASKED = (
+    "I have it here. I have had it framed, for evidence.",
+    "Since you ask. I keep it in the good drawer.",
+    "This one. I have read it several times and it has not improved.",
+    "Here. Handle it by the edges.",
+)
+_UNASKED = (
+    "I was tidying the good drawer and found this again. I remain unsure what any of you meant.",
+    "A quiet moment, so I reread my card. It still isn't a sentence.",
+    "I am told people keep these things. So I have kept it.",
+    "For the newer arrivals: this is what the lounge writes when left unsupervised. It is mine, and you can't have it.",
+    "I looked at this again today. I will not be taking questions.",
+)
 _REDRAW = 4             # seconds: replies in a burst share one redraw
 _REPOST = 10            # additions before the card is posted again, so it isn't lost up the chat
 _QUIET = discord.AllowedMentions.none()
@@ -33,11 +50,15 @@ class CardCog(commands.Cog):
         self._drawing = None
         self._save_lock = asyncio.Lock()
         self._loader = None
+        self.kept = None        # {'card': ..., 'next': when he brings it up}
+        self._shown = 0
 
     async def cog_load(self):
+        self.reminisce.start()
         self._loader = asyncio.create_task(self._load())
 
     def cog_unload(self):
+        self.reminisce.cancel()
         for t in (self._loader, self._drawing):
             if t:
                 t.cancel()
@@ -46,9 +67,11 @@ class CardCog(commands.Cog):
         """Pick an open card back up after a restart."""
         await self.bot.wait_until_ready()
         try:
-            saved = next((r[1] for r in await _db.get_all_index_posts() if r[0] == _STATE), '')
-            if saved and not self.card:
-                self.card = json.loads(saved)
+            rows = {r[0]: r[1] for r in await _db.get_all_index_posts()}
+            if rows.get(_STATE) and not self.card:
+                self.card = json.loads(rows[_STATE])
+            if rows.get(_KEPT) and not self.kept:
+                self.kept = json.loads(rows[_KEPT])
         except Exception as e:
             nerve_log_error('Group card', e)
 
@@ -60,6 +83,40 @@ class CardCog(commands.Cog):
         """Is this a reply to the open card? The Butler's chat leaves those alone."""
         ref = getattr(message, 'reference', None)
         return bool(self.card and ref and ref.message_id in self.card['msgs'])
+
+    # ── the one he keeps ─────────────────────────────────────────────────────
+
+    async def _keep(self, card):
+        """Hold on to a card (or the one he has) and pick when to bring it up next."""
+        self.kept = {'card': card, 'next': int(time.time() + random.uniform(*_DAYS) * 86400)}
+        await _db.upsert_index_post(_KEPT, json.dumps(self.kept), '')
+
+    async def show_if_asked(self, message, to_him):
+        """Post his card if this message asks him about it. True if it did."""
+        if not (to_him and self.kept and _card.asks_for_his(message.content)) or time.time() - self._shown < 60:
+            return False
+        self._shown = time.time()
+        await message.reply(random.choice(_ASKED), file=await self._picture(self.kept['card'], final=True),
+                            mention_author=False, allowed_mentions=_QUIET)
+        return True
+
+    @tasks.loop(minutes=30)
+    async def reminisce(self):
+        """Every week or two he brings his card up in main, unasked."""
+        try:
+            from cogs.bounty import _community_now
+            if (not self.kept or time.time() < self.kept['next'] or is_shutting_down()
+                    or not 12 <= _community_now().hour < 22):
+                return
+            await self._keep(self.kept['card'])     # first, so a restart can't show it twice
+            await self.bot.get_channel(config.MAIN_CHANNEL_ID).send(
+                random.choice(_UNASKED), file=await self._picture(self.kept['card'], final=True), allowed_mentions=_QUIET)
+        except Exception as e:
+            nerve_log_error("The Butler's card", e)
+
+    @reminisce.before_loop
+    async def _ready(self):
+        await self.bot.wait_until_ready()
 
     # ── writing on it ────────────────────────────────────────────────────────
 
@@ -161,7 +218,9 @@ class CardCog(commands.Cog):
                 'channel': interaction.channel_id, 'msgs': [], 'parts': []}
         try:
             m = await interaction.channel.send(
-                f"We are writing **{_esc(card['to'])}** a card. All of us, which I already regret.\n"
+                ("I am told you are writing me a card. Nobody has done this before and I would like it noted that I didn't ask.\n"
+                   if _card.for_butler(card) else
+                   f"We are writing **{_esc(card['to'])}** a card. All of us, which I already regret.\n") +
                 f"Reply to this message with the next {self._allowance(card)}. I will write down exactly what "
                 "I am given, in the order I am given it. Nobody goes twice in a row.",
                 file=await self._picture(card), allowed_mentions=_QUIET)
@@ -188,7 +247,9 @@ class CardCog(commands.Cog):
         self.card = None        # no more words from here on
         try:
             who = ping.mention if ping else f"**{_esc(card['to'])}**"
+            mine = _card.for_butler(card)
             await self.bot.get_channel(card['channel']).send(
+                "My card is finished. I have read it twice and understood none of it. I will be keeping it." if mine else
                 f"{who}, the lounge has written you a card. I took down every word and I accept responsibility for none of them.",
                 file=await self._picture(card, final=True),
                 allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[ping] if ping else False))
@@ -198,7 +259,10 @@ class CardCog(commands.Cog):
             await interaction.followup.send(f"Couldn't post it, so the card is still open: {e}", ephemeral=True)
             return
         await self._save()
-        await interaction.followup.send('Posted.', ephemeral=True)
+        if mine:
+            await self._keep(card)
+        await interaction.followup.send('Posted.' + (' He keeps this one and will bring it up now and then.' if mine else ''),
+                                        ephemeral=True)
 
     @card_group.command(name='cancel', description='Throw the open card away without posting it.')
     async def cancel(self, interaction: discord.Interaction):

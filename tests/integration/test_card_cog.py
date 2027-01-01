@@ -82,5 +82,30 @@ def test_card_from_start_to_finish(monkeypatch):
         assert 'rude' not in sent[-1][1]['file'].description
         assert cog.card is None and store['group_card'] == '' and not cog.is_reply(msg(8, 1, 'late'))
         await cc.CardCog.finish.callback(cog, it)
-        assert said[-1] == "There's no card open."
+        assert said[-1] == "There's no card open." and 'butler_card' not in store
+
+        # One written to him: he keeps it, shows it when asked, and brings it up when it's time.
+        await cc.CardCog.start.callback(cog, it, 'Butler')
+        assert 'writing me a card' in sent[-1][0] and 'Reply to this message' in sent[-1][0]
+        await cog.on_message(msg(20, 1, 'never change', to=cog.card['msgs'][0]))
+        await cc.CardCog.finish.callback(cog, it)
+        assert 'keeping it' in sent[-1][0] and 'keeps this one' in said[-1]
+        cog = cc.CardCog(bot)
+        await cog._load()
+        replies = []
+
+        async def reply(text, **kw):
+            replies.append(kw['file'].description)
+        ask = NS(content='butler show us your card', reply=reply)
+        assert not await cog.show_if_asked(ask, False) and await cog.show_if_asked(ask, True)
+        assert replies == ['Dear Butler, never change']
+        assert not await cog.show_if_asked(ask, True)          # not twice in a minute
+        monkeypatch.setattr('cogs.bounty._community_now', lambda: NS(hour=15))
+        n = len(sent)
+        await cc.CardCog.reminisce.coro(cog)
+        assert len(sent) == n                                  # too soon
+        cog.kept['next'] = 0
+        await cc.CardCog.reminisce.coro(cog)
+        await cc.CardCog.reminisce.coro(cog)
+        assert len(sent) == n + 1 and 'never change' in sent[-1][1]['file'].description
     asyncio.run(go())

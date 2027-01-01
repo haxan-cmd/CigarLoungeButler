@@ -99,7 +99,7 @@
 
 ## Group card
 - `/card start` **[Mod]** — Open a card in this channel (`to`, optional `title` and `words` per reply). Every reply to it adds the next words; deleting a reply takes them off.
-- `/card finish` **[Mod]** — Post the final card, signed by everyone who wrote on it. `ping` tags the person.
+- `/card finish` **[Mod]** — Post the final card, signed by everyone who wrote on it. `ping` tags the person. If it was written to the Butler he keeps it, shows it when asked about "your card", and brings it up every week or two.
 - `/card cancel` **[Mod]** — Throw it away without posting.
 
 ## Ko-fi

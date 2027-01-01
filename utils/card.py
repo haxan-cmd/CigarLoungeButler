@@ -62,6 +62,20 @@ def full(card):
     return len(body(card)) >= MAX_CHARS
 
 
+def for_butler(card):
+    """A card addressed to him: he keeps it."""
+    return bool(re.search(r'\bbutler\b', card['to'], re.I))
+
+
+_HIS_CARD = re.compile(r"\b(?:your|ur)\s+(?:\S+\s+){0,2}card\b|\bnew\s*year'?s?'?\s+card\b|"
+                       r"\bcard\s+(?:that\s+)?we\s+(?:all\s+)?(?:wrote|made|gave|signed|got)\b", re.I)
+
+
+def asks_for_his(text):
+    """Someone asking him about the card he was given (a registry card is "my card")."""
+    return bool(_HIS_CARD.search((text or '').replace('\u2019', "'")))
+
+
 def signatures(card):
     """Everyone who wrote on it, in the order they first did."""
     return list({p[1]: p[2] for p in reversed(card['parts'])}.values())[::-1]
