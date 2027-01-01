@@ -97,11 +97,6 @@
 - `/patch_notes` **[Admin]** — Post patch notes to the current channel.
 - `/force_poll` **[Admin]** — Post a dry Butler question in main now.
 
-## Group card
-- `/card start` **[Mod]** — Open a card in this channel (`to`, optional `title` and `words` per reply). Every reply to it adds the next words; deleting a reply takes them off.
-- `/card finish` **[Mod]** — Post the final card, signed by everyone who wrote on it. `ping` tags the person. If it was written to the Butler he keeps it, shows it when asked about "your card", and brings it up every week or two.
-- `/card cancel` **[Mod]** — Throw it away without posting.
-
 ## Ko-fi
 - `/post_kofi_dashboard` **[Admin]** — Post the Ko-fi support dashboard.
 - `/refresh_kofi` **[Admin]** — Recompute the Ko-fi total + update the dashboard.
