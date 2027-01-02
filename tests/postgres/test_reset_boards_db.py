@@ -137,6 +137,7 @@ def test_reset_and_undo(monkeypatch):
         async with database(monkeypatch) as c:
             before, had = await live(), await careers()
             web = await lbs.build_boards_payload()
+            assert "All-time record" not in str((await lbs._rated_embeds("Messer", [], False))[0].to_dict())   # never reset
 
             # Preview, and a failed backup, change nothing.
             assert "Preview" in await reset()
@@ -174,6 +175,25 @@ def test_reset_and_undo(monkeypatch):
             assert [k["link"] for k in pay["Falmire"]["factions"][0]["kills"]] == ["new"]
             top = (await lbs.build_alltime_boards_payload())["Messer"]["entries"][0]
             assert (top["name"], top["score"]) == ("P16", 400)
+
+            # Each board says its year and its all-time record; feat boards say neither.
+            monkeypatch.setenv("LAB_BASE_URL", "lounge.test")
+            async def drawn(board, is_map=False):
+                rows = [{"player": r[1], "did": r[2], "score": int(r[3]), "link": r[4]} for r in await live() if r[0] == board]
+                return (await lbs._rated_embeds(board, rows, is_map))[-1].to_dict()
+            year = str((datetime.now(timezone.utc) + timedelta(days=14)).year)
+            d = await drawn("Messer")
+            f = next(x for x in d["fields"] if x["name"] == "All-time record")
+            assert d["title"].endswith(year) and "**400** by P16" in f["value"]
+            assert "https://lounge.test/lab?view=weaponboards&board=Messer&set=All-time" in f["value"]
+            f = next(x for x in (await drawn("Maul Kills"))["fields"] if x["name"] == "All-time record")
+            assert "**180** by P16" in f["value"] and "board=Maul&" in f["value"]
+            d = await drawn("Falmire - Agatha", True)
+            f = next(x for x in d["fields"] if x["name"] == "All-time records")
+            assert d["description"].startswith(f"**Takedowns \u00b7 {year}**") and f"**Kills \u00b7 {year}**" in d["description"]
+            assert f"Takedowns: **{scores(before, 'Falmire - Agatha')[0]}**" in f["value"] and "\nKills: **" in f["value"]
+            assert "view=feats&board=Score" in str(await drawn("Score"))
+            assert "All-time" not in str(await drawn("100 Kills"))
 
             # Undo: every old entry is back, one row per player, better new scores kept.
             assert "Done" in await reset(undo=True, confirm=True), replies

@@ -5,6 +5,8 @@ leaderboard_data to leaderboard_archive. After it, only runs submitted since the
 for those boards. Feat boards are never reset. Marks and personal bests still read the
 archived rows (db.get_archived_board_rows), so nobody loses either.
 """
+from datetime import datetime, timedelta, timezone
+
 from utils.boards import is_feat_board
 
 
@@ -26,6 +28,22 @@ def runs_since(subs, start):
     if not start:
         return subs
     return [r for r in subs if (r[0] or '').strip()[:19] >= start and not _tagged(r, 'Resubmit')]
+
+
+def board_year(start, tz=timezone.utc):
+    """The year on boards that started at `start` ('YYYY-MM-DD HH:MM:SS' UTC): '2027' for a
+    reset in 2027, or in the last days of 2026. None if they were never reset."""
+    if not start:
+        return None
+    at = datetime.strptime(start[:19], '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc)
+    return str((at.astimezone(tz) + timedelta(days=14)).year)
+
+
+def record(board, live, archived, subs):
+    """The best row a board has ever had, resets included, or None. A tie stays with the
+    older row."""
+    rows = alltime_rows([r for r in live if r[0] == board], [r for r in archived if r[0] == board], subs)
+    return max(rows, key=lambda r: int(r[3]), default=None)
 
 
 def alltime_rows(live, archived, subs):

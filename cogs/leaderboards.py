@@ -2400,6 +2400,49 @@ async def build_boards_payload(ld=None, subs=None):
     return out
 
 
+async def _add_year_and_record(embs, lb_name, is_map, links, has_related=False):
+    """Once the boards have been reset: the year at the top, and the all-time record at the
+    bottom with a link to the full all-time board on the website."""
+    from cogs.bounty import _community_now
+    from cogs.personality import build_lab_url
+    from utils.board_reset import board_year, record, resets
+    year = board_year(await _db.boards_started_at(), _community_now().tzinfo) if resets(lb_name) else None
+    if not year or not embs:
+        return
+    subs = await _db.get_all_submissions()
+    best = []       # (what, score, player, discord id, link to the run)
+    row = record(lb_name, await _db.get_all_leaderboard_data(), await _db.get_archived_board_rows(), subs)
+    if row:
+        best.append(('Takedowns: ' if is_map else '', int(row[3]), row[1], row[2], row[4]))
+    if is_map:
+        shown = embs[0].description.replace(
+            '**Takedowns**', f'**Takedowns \u00b7 {year}**', 1).replace('**Kills**', f'**Kills \u00b7 {year}**', 1)
+        # Ten long names on both lists reach Discord's 4096: drop the last row, not half a link.
+        embs[0].description = shown if len(shown) <= 4096 else shown[:4096].rsplit('\n', 1)[0]
+        best += [('Kills: ', k, name, did, link) for name, k, link, did in _map_kills_ranking(lb_name, subs, 1)]
+    elif embs[0].title:
+        embs[0].title += f' \u00b7 {year}'
+    if not best:
+        return
+    view, page = (('maps', lb_name.split(' - ')[0]) if is_map else ('feats', lb_name) if lb_name == 'Score'
+                  else ('weaponboards', lb_name[:-6] if _is_kills_board(lb_name) else lb_name))
+    url = build_lab_url(view, {'board': page, 'set': 'All-time'})
+
+    def text(full):
+        out = []
+        for what, score, player, did, link in best:
+            name = _lb_display_name(player, did)
+            card = _name_link(links, did, player) if full else None
+            out.append(f"{what}**{score:,}** by " + (f'[{name}]({card})' if card else name)
+                       + (f' [\u2197]({link})' if full and link else ''))
+        return '\n'.join(out + ([f'[Full all-time board]({url})'] if url else []))
+    e, name = embs[-1], 'All-time record' + ('s' if len(best) > 1 else '')
+    # Discord refuses an embed over 6000 characters, and a full map board comes close.
+    value = next((t for t in (text(True), text(False)) if len(t) <= 1024 and len(e) + len(name) + len(t) <= 5900), None)
+    if value:
+        e.insert_field_at(len(e.fields) - (1 if has_related else 0), name=name, value=value, inline=False)
+
+
 async def _rated_embeds(lb_name, entries, is_map, all_subs=None, overflow=0, show_weapon=False, score_prefix="", show_title=True):
     """Takedown board embeds WITH live rating fields appended: weapon boards show
     Lethality (kills/TD) + Warlord (takedowns/team kills); map boards show
@@ -2480,6 +2523,10 @@ async def _rated_embeds(lb_name, entries, is_map, all_subs=None, overflow=0, sho
             _embs[-1].add_field(name=_related[0], value=_related[1][:1024], inline=False)
         except Exception:
             pass
+    try:
+        await _add_year_and_record(_embs, lb_name, is_map, _name_links, bool(_related))
+    except Exception as e:
+        print(f"[BOARD] all-time record error for {lb_name}: {e}")
     # The bottom decoration is a separate message under the board (handled by
     # _sync_board_messages / _ensure_bottom_frame), never baked into the embed.
     return _embs

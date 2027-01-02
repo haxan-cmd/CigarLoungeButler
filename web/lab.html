@@ -264,7 +264,7 @@ const state={
            vip:['out','in','only'].indexOf(qp.get('vips'))>=0?qp.get('vips'):''},
   weapons:{by:'runs',order:'asc',archer:'hide'},
   // board = the one to open, from a link on a profile; hl marks that player's rows.
-  boards:{map:qp.get('board')||'',weapon:qp.get('board')||'',feat:qp.get('board')||''}, vipFilter:{}, hl:qp.get('hl')||'',
+  boards:{map:qp.get('board')||'',weapon:qp.get('board')||'',feat:qp.get('board')||''}, boardSet:qp.get('set')||'', vipFilter:{}, hl:qp.get('hl')||'',
   filtersOpen:false,
   filters:{player:qp.get('player')||'',weapon:qp.get('weapon')||'',cls:qp.get('class')||'',
            grip:qp.get('grip')||'',faction:qp.get('faction')||'',map:qp.get('map')||'',side:qp.get('side')||'',vip:qp.get('vip')||'',diff:qp.get('diff')||''}
@@ -370,6 +370,7 @@ function shareUrl(){
   for(const k in map){ if(state.filters[k]) p.set(map[k],state.filters[k]); }
   if(state.view==='ranking'){const k=state.ranking; p.set('stat',k.stat); if(k.min)p.set('min',k.min); p.set('agg',k.agg); p.set('order',k.order); if(k.vip)p.set('vips',k.vip); if(k.hl)p.set('hl',k.hl);}
   const bk={maps:'map',weaponboards:'weapon',feats:'feat'}[state.view]; if(bk&&state.boards[bk]) p.set('board',state.boards[bk]);
+  if(bk&&state.boardSet&&state.boardSet!=='Current') p.set('set',state.boardSet);
   return location.origin+location.pathname+'?'+p.toString();
 }
 function buildFilters(){
@@ -1354,6 +1355,7 @@ fetch('/lab/data?t='+encodeURIComponent(TOKEN))
     if(d.stat_labels){ Object.assign(LABELS,d.stat_labels); ALL_STATS=Object.keys(d.stat_labels); }
     SETS.Current={boards:d.boards||{}}; BOARDS=SETS.Current.boards; EMOJI=d.emoji||{};
     BSETS=d.board_sets||[];
+    if(!BSETS.length||BSETS.concat('All-time').indexOf(state.boardSet)<0) state.boardSet='';   // ?set= from a link
     buildFilters();
     document.querySelectorAll('.tab[data-v]').forEach(t=>t.classList.toggle('on',t.dataset.v===state.view));
     setTabDesc(state.view);

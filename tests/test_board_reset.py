@@ -35,3 +35,24 @@ def test_alltime_keeps_each_players_best_and_drops_unlisted():
     got = alltime_rows(new, old, [run("2026-05-01 00:00:00", "Unlisted", "cheat")])
     assert sorted((r[0], r[3]) for r in got) == [
         ("100 Kills", "105"), ("100 Kills", "110"), ("Messer", "195"), ("Messer", "200")]
+
+
+def test_the_year_on_the_boards():
+    from datetime import timedelta, timezone
+    from utils.board_reset import board_year
+    est = timezone(timedelta(hours=-5))
+    assert board_year(None) is None
+    assert board_year('2027-01-01 05:10:00', est) == board_year('2027-01-01 04:10:00', est) == '2027'
+    assert board_year('2027-06-01 00:00:00', est) == '2027'
+
+
+def test_the_record_outlives_resets():
+    from utils.board_reset import record
+    def r(board, who, score, link=''):
+        return [board, who, who, str(score), link, '']
+    old = [r('Messer', 'A', 180, 'x'), r('Messer', 'B', 170, 'y'), r('Maul', 'C', 200)]
+    assert record('Messer', [r('Messer', 'D', 180)], old, [])[1] == 'A'        # a tie stays with the older one
+    assert record('Messer', [r('Messer', 'D', 181)], old, [])[1] == 'D'
+    gone = [''] * 11 + ['Unlisted', 'x']
+    assert record('Messer', [], old, [gone])[1] == 'B'
+    assert record('Axe', [], old, []) is None
